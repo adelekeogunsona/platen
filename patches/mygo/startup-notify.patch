@@ -1,0 +1,13 @@
+--- a/cmd/mygo/build.go
++++ b/cmd/mygo/build.go
+@@ -742,6 +742,10 @@
+ 	// it here, and shows its icon in the taskbar. Wayland matches by app id,
+ 	// which GTK takes from the same name.
+ 	b.WriteString("StartupWMClass=" + wmClass + "\n")
++	// Launchers give the app an activation token only for an entry with
++	// StartupNotify: the token lets the running instance take the focus
++	// for a file opened from another app (secondInstanceMessage).
++	b.WriteString("StartupNotify=true\n")
+ 	if len(mime) > 0 {
+ 		b.WriteString("MimeType=" + strings.Join(mime, ";") + ";\n")
+ 	}

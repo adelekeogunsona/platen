@@ -1,0 +1,5 @@
+node_modules/
+/build/
+/.mygo/
+/internal/web/dist/
+mygo_windows_*.syso
