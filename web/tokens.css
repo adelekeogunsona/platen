@@ -1,0 +1,102 @@
+/*
+ * Design tokens of the web pages. Platen sets the colors, --color-*, from
+ * the palette the native UI draws with.
+ */
+:root {
+  --color-transparent: transparent;
+  --color-white: #fff;
+  --font-ui: "Geist Variable", "Geist", system-ui, sans-serif;
+  --font-prose: "Source Serif 4 Variable", "Source Serif 4", Georgia, serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-prose: 17px;
+  --text-lg: 20px;
+  --text-xl: 28px;
+  --text-2xl: 40px;
+  --leading-tight: 1.15;
+  --leading-snug: 1.35;
+  --leading-normal: 1.5;
+  --leading-prose: 1.7;
+  --tracking-tight: -0.02em;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --container-rail: 232px;
+  --container-prose: 680px;
+  --shadow-menu: 0 12px 32px rgb(16 22 22 / 0.16), 0 2px 6px rgb(16 22 22 / 0.08);
+  --shadow-dialog: 0 24px 64px rgb(16 22 22 / 0.24), 0 2px 8px rgb(16 22 22 / 0.08);
+  --shadow-toast: 0 8px 24px rgb(16 22 22 / 0.22);
+  --shadow-sheet: 0 1px 2px rgb(16 22 22 / 0.06), 0 0 0 1px var(--color-line-soft);
+  --animate-pop: pop 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  --animate-fade: fade 120ms ease-out;
+  --animate-rise: rise 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+:root {
+  color-scheme: light dark;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  background: var(--color-bed);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+}
+a[href] {
+  cursor: pointer;
+}
+::selection {
+  background: var(--color-selection);
+}
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-ink) 22%, transparent) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--color-ink) 34%, transparent);
+}
+.scroller {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
