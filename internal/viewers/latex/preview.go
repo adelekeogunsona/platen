@@ -131,9 +131,9 @@ func (p *Preview) schedule(c *ui.Context) {
 		}
 	}
 	p.rendering = true
-	src, dir := p.v.ed.St.Buffer.String(), p.v.dir()
+	src, dir, page := p.v.ed.St.Buffer.String(), p.v.dir(), p.page
 	go func() {
-		_, err := p.page.Invoke("render", src, p.gather(p.page, src, dir))
+		_, err := page.Invoke("render", src, p.gather(page, true, src, dir))
 		p.v.doc.Host.Window().Update(func() {
 			p.rendering = false
 			p.rendered = ver
@@ -150,8 +150,10 @@ var mintedFiles = regexp.MustCompile(`\\inputminted\s*(?:\[[^\]]*\])?\s*\{[^}]*\
 // named without one.
 var previewExtensions = []string{"", ".pdf", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif"}
 
-// gather reads what src, in dir, names on disk for page.
-func (p *Preview) gather(page *web.Page, src, dir string) pageFiles {
+// gather reads what src, in dir, names on disk for page. keep is true for
+// the preview's own page, which keeps the URLs of figures that stay as
+// they are.
+func (p *Preview) gather(page *web.Page, keep bool, src, dir string) pageFiles {
 	out := pageFiles{Dir: dir, Files: map[string]string{}, Listings: map[string]string{}, Images: map[string]string{}, Bibs: []string{}, Missing: []string{}}
 	proj := loadProject(src, dir)
 	if dir == "" {
@@ -193,7 +195,7 @@ func (p *Preview) gather(page *web.Page, src, dir string) pageFiles {
 		if _, ok := out.Images[name]; ok {
 			continue
 		}
-		if u := p.figureURL(page, folders, name); u != "" {
+		if u := p.figureURL(page, keep, folders, name); u != "" {
 			out.Images[name] = u
 		}
 	}
@@ -201,10 +203,8 @@ func (p *Preview) gather(page *web.Page, src, dir string) pageFiles {
 }
 
 // figureURL serves the file a figure names to page, a PDF's first page
-// drawn as PNG, and returns its URL, or "" when no file matches. The
-// preview's own page keeps the URLs of figures that stay as they are.
-func (p *Preview) figureURL(page *web.Page, folders []string, name string) string {
-	keep := page == p.page
+// drawn as PNG, and returns its URL, or "" when no file matches.
+func (p *Preview) figureURL(page *web.Page, keep bool, folders []string, name string) string {
 	exts := previewExtensions
 	if filepath.Ext(name) != "" {
 		exts = []string{""}
@@ -219,8 +219,11 @@ func (p *Preview) figureURL(page *web.Page, folders []string, name string) strin
 			p.mu.Lock()
 			f, ok := p.figures[path]
 			p.mu.Unlock()
-			if keep && ok && f.mod.Equal(info.ModTime()) {
-				return f.url
+			if keep && ok {
+				if f.mod.Equal(info.ModTime()) {
+					return f.url
+				}
+				web.Drop([]string{f.url})
 			}
 			var u string
 			if strings.EqualFold(filepath.Ext(path), ".pdf") {
@@ -273,6 +276,7 @@ func (p *Preview) follow() {
 		return
 	}
 	p.syncing = true
+	page := p.page
 	go func() {
 		for {
 			p.mu.Lock()
@@ -284,7 +288,7 @@ func (p *Preview) follow() {
 			}
 			p.sent = want
 			p.mu.Unlock()
-			p.page.Invoke("sync", want[0], want[1] == 1)
+			page.Invoke("sync", want[0], want[1] == 1)
 		}
 	}()
 }
@@ -311,7 +315,7 @@ func (p *Preview) printJob() *view.PrintJob {
 		}
 		defer page.Close()
 		page.Theme(palette, web.Light(palette))
-		if _, err := page.Invoke("render", src, p.gather(page, src, dir)); err != nil {
+		if _, err := page.Invoke("render", src, p.gather(page, false, src, dir)); err != nil {
 			return nil, err
 		}
 		return page.PrintToPDF(scale, opts)

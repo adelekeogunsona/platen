@@ -44,6 +44,9 @@ type Page struct {
 	palette string
 	last    int
 	loaded  chan struct{}
+	// closed ends calls that wait for the page to load.
+	closed    chan struct{}
+	closeOnce sync.Once
 	// err is why the page or its script did not load.
 	err error
 }
@@ -59,7 +62,7 @@ func Open(win *mygo.Window, name string, background ui.Color) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Page{win: win, view: view, loaded: make(chan struct{})}
+	p := &Page{win: win, view: view, loaded: make(chan struct{}), closed: make(chan struct{})}
 	pg := view.Page()
 	pg.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
 		e.PreventDefault()
@@ -147,7 +150,11 @@ func quote(s string) string {
 // Call runs code in the page once its script loaded and returns its result,
 // with promises awaited. Call it off the main thread.
 func (p *Page) Call(code string) (any, error) {
-	<-p.loaded
+	select {
+	case <-p.loaded:
+	case <-p.closed:
+		return nil, errors.New("the page closed")
+	}
 	if p.err != nil {
 		return nil, p.err
 	}
@@ -215,8 +222,11 @@ func (p *Page) PrintToPDF(scale int, opts mygo.PDFOptions, args ...any) ([]byte,
 
 // Close ends the page and its web view.
 func (p *Page) Close() {
-	p.Release()
-	p.view.Destroy()
+	p.closeOnce.Do(func() {
+		close(p.closed)
+		p.Release()
+		p.view.Destroy()
+	})
 }
 
 // PrintLayout prints a layout of the print page to a PDF, in palette.

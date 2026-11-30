@@ -250,7 +250,9 @@ func (t *Tex) compile(ctx context.Context, j *job, req CompileRequest) (CompileR
 			os.MkdirAll(filepath.Join(j.dir, sub), 0o700)
 		}
 	}
+	j.mu.Lock()
 	j.cwd, j.main = cwd, main
+	j.mu.Unlock()
 
 	pdf := filepath.Join(j.dir, stem+".pdf")
 	var before time.Time
@@ -410,20 +412,32 @@ func publish(j *job, pdf string) (string, error) {
 	return path, nil
 }
 
-func (t *Tex) syncOf(key string) (*job, *syncData, error) {
+// syncFiles are the files of a job's last compile that SyncTeX lookups
+// read.
+type syncFiles struct {
+	dir, cwd, main string
+}
+
+func (t *Tex) syncOf(key string) (syncFiles, *syncData, error) {
 	t.mu.Lock()
 	j := t.jobs[key]
 	t.mu.Unlock()
-	if j == nil || j.main == "" {
-		return nil, nil, errors.New("Compile the document first.")
+	if j == nil {
+		return syncFiles{}, nil, errors.New("Compile the document first.")
 	}
-	stem := strings.TrimSuffix(filepath.Base(j.main), ".tex")
+	j.mu.Lock()
+	f := syncFiles{dir: j.dir, cwd: j.cwd, main: j.main}
+	j.mu.Unlock()
+	if f.main == "" {
+		return syncFiles{}, nil, errors.New("Compile the document first.")
+	}
+	stem := strings.TrimSuffix(filepath.Base(f.main), ".tex")
 	path := filepath.Join(j.dir, stem+".synctex.gz")
 	info, err := os.Stat(path)
 	if err != nil {
 		path = filepath.Join(j.dir, stem+".synctex")
 		if info, err = os.Stat(path); err != nil {
-			return nil, nil, errors.New("This build has no SyncTeX data.")
+			return syncFiles{}, nil, errors.New("This build has no SyncTeX data.")
 		}
 	}
 	j.mu.Lock()
@@ -431,25 +445,25 @@ func (t *Tex) syncOf(key string) (*job, *syncData, error) {
 	if j.sync == nil || j.syncPath != path || !j.syncTime.Equal(info.ModTime()) {
 		data, err := readSync(path)
 		if err != nil {
-			return nil, nil, errors.New("Platen could not read the SyncTeX data.")
+			return syncFiles{}, nil, errors.New("Platen could not read the SyncTeX data.")
 		}
 		j.sync, j.syncPath, j.syncTime = data, path, info.ModTime()
 	}
-	return j, j.sync, nil
+	return f, j.sync, nil
 }
 
 // Forward finds where a source line shows in the compiled PDF. file is ""
 // for the edited document.
 func (t *Tex) Forward(key, file string, line int) (*SyncPoint, error) {
-	j, data, err := t.syncOf(key)
+	f, data, err := t.syncOf(key)
 	if err != nil {
 		return nil, err
 	}
-	path := j.main
+	path := f.main
 	if file != "" {
 		path = file
 	}
-	input := data.inputOf(path, j.cwd)
+	input := data.inputOf(path, f.cwd)
 	if input == 0 {
 		return nil, nil
 	}
@@ -463,7 +477,7 @@ func (t *Tex) Forward(key, file string, line int) (*SyncPoint, error) {
 // Inverse finds the source line of a point on a page of the compiled PDF,
 // in points from the page's top-left corner.
 func (t *Tex) Inverse(key string, page int, x, y float64) (*SourceLine, error) {
-	j, data, err := t.syncOf(key)
+	f, data, err := t.syncOf(key)
 	if err != nil {
 		return nil, err
 	}
@@ -473,12 +487,12 @@ func (t *Tex) Inverse(key string, page int, x, y float64) (*SourceLine, error) {
 	}
 	name := data.inputs[input]
 	if !filepath.IsAbs(name) {
-		name = filepath.Join(j.cwd, name)
+		name = filepath.Join(f.cwd, name)
 	}
 	name = filepath.Clean(name)
-	if name == filepath.Clean(j.main) {
+	if name == filepath.Clean(f.main) {
 		name = ""
-	} else if strings.HasPrefix(name, j.dir+string(filepath.Separator)) {
+	} else if strings.HasPrefix(name, f.dir+string(filepath.Separator)) {
 		// Files of the build folder, such as the .bbl file, have no source to show.
 		return nil, nil
 	}

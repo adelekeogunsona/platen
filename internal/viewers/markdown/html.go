@@ -196,6 +196,18 @@ func (s *htmlImages) get(c *ui.Context, load func(string) (ui.ImageSource, error
 	return e.src, e.done
 }
 
+// prune drops the images whose URLs are missing from text, as those of an
+// <img> tag the user is still typing.
+func (s *htmlImages) prune(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for url := range s.m {
+		if !strings.Contains(text, url) && !strings.Contains(text, html.EscapeString(url)) {
+			delete(s.m, url)
+		}
+	}
+}
+
 func (s *htmlImages) reset() {
 	s.mu.Lock()
 	s.m = nil
@@ -237,14 +249,13 @@ func htmlDraws(src string) bool {
 // htmlHook draws blocks of HTML for the rendered view of options o.
 func (v *Viewer) htmlHook(o *md.Options) func(c *ui.Context, src string) {
 	return func(c *ui.Context, src string) {
-		h := &htmlView{c: c, v: v, o: o, th: o.Theme, key: src}
-		h.blocks(parseHTML(src), ui.Start)
+		h := &htmlView{v: v, o: o, th: o.Theme, key: src}
+		h.blocks(c, parseHTML(src), ui.Start)
 	}
 }
 
 // htmlView draws one block of HTML.
 type htmlView struct {
-	c   *ui.Context
 	v   *Viewer
 	o   *md.Options
 	th  *md.Theme
@@ -260,11 +271,11 @@ func (h *htmlView) px(v float32) float32 { return v * h.th.FontSize / theme.Text
 
 // blocks draws nodes in a column: each run of text and inline elements as
 // a paragraph, the other elements as blocks.
-func (h *htmlView) blocks(nodes []*html.Node, align ui.Align) {
+func (h *htmlView) blocks(c *ui.Context, nodes []*html.Node, align ui.Align) {
 	var run []*html.Node
 	flush := func() {
 		if len(run) > 0 {
-			h.inline(run, align)
+			h.inline(c, run, align)
 			run = run[:0]
 		}
 	}
@@ -274,7 +285,7 @@ func (h *htmlView) blocks(nodes []*html.Node, align ui.Align) {
 			run = append(run, n)
 		case n.Type == html.ElementNode:
 			flush()
-			h.block(n, align)
+			h.block(c, n, align)
 		}
 	}
 	flush()
@@ -314,19 +325,19 @@ func alignOf(n *html.Node, align ui.Align) ui.Align {
 }
 
 // column is a column of blocks across the view, its text aligned.
-func (h *htmlView) column(align ui.Align) ui.Element {
-	return ui.Column(h.c).AlignSelf(ui.Stretch).Gap(h.em(h.th.BlockSpacing)).TextAlign(align)
+func (h *htmlView) column(c *ui.Context, align ui.Align) ui.Element {
+	return ui.Column(c).AlignSelf(ui.Stretch).Gap(h.em(h.th.BlockSpacing)).TextAlign(align)
 }
 
 // markdown draws Markdown that a block of HTML stands for.
-func (h *htmlView) markdown(src string, align ui.Align) {
+func (h *htmlView) markdown(c *ui.Context, src string, align ui.Align) {
 	if strings.TrimSpace(src) == "" {
 		return
 	}
-	h.column(align).Children(func() { md.View(h.c, src, h.o) })
+	h.column(c, align).Children(func() { md.View(c, src, h.o) })
 }
 
-func (h *htmlView) block(n *html.Node, align ui.Align) {
+func (h *htmlView) block(c *ui.Context, n *html.Node, align ui.Align) {
 	if hiddenTags[n.DataAtom] {
 		return
 	}
@@ -334,35 +345,35 @@ func (h *htmlView) block(n *html.Node, align ui.Align) {
 	switch n.DataAtom {
 	case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 		level := int(n.Data[1] - '0')
-		h.markdown(strings.Repeat("#", level)+" "+inlineMarkdown(children(n)), align)
+		h.markdown(c, strings.Repeat("#", level)+" "+inlineMarkdown(children(n)), align)
 	case atom.Ul, atom.Ol:
 		var b strings.Builder
 		listMarkdown(&b, n, "")
-		h.markdown(b.String(), align)
+		h.markdown(c, b.String(), align)
 	case atom.Pre:
-		h.markdown(fence(textOf(n)), align)
+		h.markdown(c, fence(textOf(n)), align)
 	case atom.Hr:
-		h.markdown("---", align)
+		h.markdown(c, "---", align)
 	case atom.Table:
-		h.markdown(tableMarkdown(n), align)
+		h.markdown(c, tableMarkdown(n), align)
 	case atom.Blockquote:
-		ui.Row(h.c).AlignSelf(ui.Stretch).AlignItems(ui.Stretch).Children(func() {
-			ui.Box(h.c).Width(h.th.QuoteBarWidth).Shrink(0).Background(h.th.QuoteBar)
-			ui.Column(h.c).Grow(1).MinWidth(0).Padding(0, 0, 0, h.em(1)).TextColor(h.th.QuoteText).Children(func() {
-				h.blocks(children(n), align)
+		ui.Row(c).AlignSelf(ui.Stretch).AlignItems(ui.Stretch).Children(func() {
+			ui.Box(c).Width(h.th.QuoteBarWidth).Shrink(0).Background(h.th.QuoteBar)
+			ui.Column(c).Grow(1).MinWidth(0).Padding(0, 0, 0, h.em(1)).TextColor(h.th.QuoteText).Children(func() {
+				h.blocks(c, children(n), align)
 			})
 		})
 	case atom.Details:
-		h.detailsBlock(n, align)
+		h.detailsBlock(c, n, align)
 	default:
-		h.column(align).Children(func() { h.blocks(children(n), align) })
+		h.column(c, align).Children(func() { h.blocks(c, children(n), align) })
 	}
 }
 
 // detailsBlock draws <details> with its summary as a line that opens and
 // closes the rest. Content that follows in Markdown blocks of its own
 // shows, as the summary then holds nothing.
-func (h *htmlView) detailsBlock(n *html.Node, align ui.Align) {
+func (h *htmlView) detailsBlock(c *ui.Context, n *html.Node, align ui.Align) {
 	var summary *html.Node
 	var rest []*html.Node
 	for _, k := range children(n) {
@@ -380,8 +391,8 @@ func (h *htmlView) detailsBlock(n *html.Node, align ui.Align) {
 	if summary != nil {
 		label = strings.TrimSpace(textOf(summary))
 	}
-	h.column(align).Children(func() {
-		row := ui.ButtonBase(h.c.Key(key)).AlignSelf(ui.Start).Gap(h.em(0.35)).AlignItems(ui.Center).Label(label)
+	h.column(c, align).Children(func() {
+		row := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).Gap(h.em(0.35)).AlignItems(ui.Center).Label(label)
 		if folds {
 			row.Cursor(ui.CursorPointer)
 		}
@@ -390,18 +401,18 @@ func (h *htmlView) detailsBlock(n *html.Node, align ui.Align) {
 			if open {
 				icon = icons.ChevronDown
 			}
-			icons.Icon(h.c, icon, h.em(1)).TextColor(h.th.Muted)
+			icons.Icon(c, icon, h.em(1)).TextColor(h.th.Muted)
 			text := label
 			if summary != nil {
 				text = inlineMarkdown(children(summary))
 			}
-			ui.Column(h.c).MinWidth(0).Children(func() { md.View(h.c, text, h.o) })
+			ui.Column(c).MinWidth(0).Children(func() { md.View(c, text, h.o) })
 		})
 		if row.Clicked() && folds {
 			h.v.toggleDetails(key, open)
 		}
 		if open && folds {
-			h.blocks(rest, align)
+			h.blocks(c, rest, align)
 		}
 	})
 }
@@ -416,12 +427,12 @@ func (v *Viewer) toggleDetails(key string, open bool) {
 
 // inline draws a run of text and inline elements: images alone in a row
 // at the sizes their attributes give, else a paragraph.
-func (h *htmlView) inline(run []*html.Node, align ui.Align) {
+func (h *htmlView) inline(c *ui.Context, run []*html.Node, align ui.Align) {
 	if imgs := images(run); imgs != nil {
-		h.images(imgs, align)
+		h.images(c, imgs, align)
 		return
 	}
-	h.markdown(inlineMarkdown(run), align)
+	h.markdown(c, inlineMarkdown(run), align)
 }
 
 // linkedImage is an <img>, and the link around it.
@@ -468,17 +479,17 @@ func images(run []*html.Node) []linkedImage {
 
 // images draws images in a row that wraps, each at its width and height
 // attributes, or as large as it is, at most as wide as the view.
-func (h *htmlView) images(imgs []linkedImage, align ui.Align) {
-	row := ui.Row(h.c).Wrap().Gap(h.em(0.25)).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(align)
+func (h *htmlView) images(c *ui.Context, imgs []linkedImage, align ui.Align) {
+	row := ui.Row(c).Wrap().Gap(h.em(0.25)).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(align)
 	row.Children(func() {
 		for k, li := range imgs {
 			if li.href == "" {
-				h.image(li.img)
+				h.image(c, li.img)
 				continue
 			}
 			href := li.href
-			link := ui.ButtonBase(h.c.Key(k)).Cursor(ui.CursorPointer).Label(href).Tooltip(href)
-			link.Children(func() { h.image(li.img) })
+			link := ui.ButtonBase(c.Key(k)).Cursor(ui.CursorPointer).Label(href).Tooltip(href)
+			link.Children(func() { h.image(c, li.img) })
 			if link.Clicked() && h.o.OnLink != nil {
 				h.o.OnLink(href)
 			}
@@ -486,20 +497,20 @@ func (h *htmlView) images(imgs []linkedImage, align ui.Align) {
 	})
 }
 
-func (h *htmlView) image(n *html.Node) {
+func (h *htmlView) image(c *ui.Context, n *html.Node) {
 	alt, url := attr(n, "alt"), attr(n, "src")
 	var src ui.ImageSource
 	if h.o.LoadImage != nil && url != "" {
-		src, _ = h.v.htmlImages.get(h.c, h.o.LoadImage, url)
+		src, _ = h.v.htmlImages.get(c, h.o.LoadImage, url)
 	}
 	if src == nil {
 		label := alt
 		if label == "" {
 			label = "Image"
 		}
-		ph := ui.Row(h.c).Padding(h.em(0.5), h.em(0.75)).Radius(h.em(0.3)).Background(h.th.CodeBackground)
+		ph := ui.Row(c).Padding(h.em(0.5), h.em(0.75)).Radius(h.em(0.3)).Background(h.th.CodeBackground)
 		ph.Role(ui.RoleImage).Label(alt)
-		ph.Children(func() { ui.Text(h.c, label).TextColor(h.th.Muted).FontSize(h.em(0.875)) })
+		ph.Children(func() { ui.Text(c, label).TextColor(h.th.Muted).FontSize(h.em(0.875)) })
 		return
 	}
 	var iw, ih float32
@@ -519,7 +530,7 @@ func (h *htmlView) image(n *html.Node) {
 	case w == 0 && hh == 0:
 		w, hh = iw, ih
 	}
-	img := ui.Image(h.c, src).MaxWidthPercent(100).Label(alt)
+	img := ui.Image(c, src).MaxWidthPercent(100).Label(alt)
 	if w > 0 {
 		img.Width(h.px(w))
 	}

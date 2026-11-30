@@ -5,6 +5,7 @@ package image
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -26,6 +27,12 @@ type Viewer struct {
 	player        *ui.VideoPlayer
 	w, h          int
 	loading       bool
+	// gen counts the decodes started, so a slow decode never replaces a
+	// later one or shows in a closed tab.
+	gen int
+	// shown and released track the bitmap's pixels: once it has drawn, a
+	// GPU renderer keeps its own copy, and the CPU copy goes.
+	shown, released bool
 }
 
 // Open decodes the image in the background.
@@ -37,18 +44,27 @@ func Open(doc view.Doc) (view.Viewer, error) {
 
 func (v *Viewer) load(info files.FileInfo) {
 	v.loading = true
+	v.gen++
+	gen := v.gen
 	go func() {
 		smooth, player, err := decode(info.Path)
 		v.doc.Host.Window().Update(func() {
+			if gen != v.gen {
+				if player != nil {
+					player.Close()
+				}
+				return
+			}
 			v.loading = false
 			if err != nil {
 				v.doc.Fail(err)
 				return
 			}
 			if v.player != nil {
-				v.player.Pause()
+				v.player.Close()
 			}
-			v.smooth, v.player = smooth, player
+			v.smooth, v.player, v.sharp = smooth, player, nil
+			v.shown, v.released = false, false
 			if player != nil {
 				v.w, v.h = player.Size()
 				player.SetLoop(true).Play()
@@ -139,8 +155,24 @@ func (v *Viewer) Content(c *ui.Context) {
 			ui.Image(c, b).Size(w, h).Label(v.doc.Info.Name)
 		}
 	})
+	v.releasePixels(c)
 	if !v.loading {
 		v.doc.Host.Ready()
+	}
+}
+
+// releasePixels drops the CPU copy of a still image's pixels a moment
+// after it first draws. The bitmap makes them again from the file's data
+// when a renderer needs them.
+func (v *Viewer) releasePixels(c *ui.Context) {
+	switch {
+	case v.smooth == nil || v.released:
+	case !v.shown:
+		v.shown = true
+		c.After(100 * time.Millisecond)
+	default:
+		v.smooth.ReleasePixels()
+		v.released = true
 	}
 }
 
@@ -189,7 +221,8 @@ func (v *Viewer) Reload(info files.FileInfo) {
 }
 
 func (v *Viewer) Close() {
+	v.gen++
 	if v.player != nil {
-		v.player.Pause()
+		v.player.Close()
 	}
 }

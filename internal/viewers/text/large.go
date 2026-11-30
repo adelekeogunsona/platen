@@ -1,6 +1,7 @@
 package text
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -171,24 +172,11 @@ func (v *Large) page(p int) *textPage {
 	}
 	v.mu.Unlock()
 
-	buf := make([]byte, end-start)
-	n, err := v.f.ReadAt(buf, start)
-	if err != nil && !errors.Is(err, io.EOF) {
+	lines, err := readLines(io.NewSectionReader(v.f, start, end-start))
+	if err != nil {
 		return nil
 	}
-	text, _ := view.DecodeText(buf[:n])
-	pg := &textPage{lines: strings.Split(strings.TrimSuffix(text, "\n"), "\n"), used: v.clock}
-	for i, line := range pg.lines {
-		line = strings.TrimSuffix(line, "\r")
-		if len(line) > maxLineBytes {
-			cut := maxLineBytes
-			for cut > 0 && !utf8.RuneStart(line[cut]) {
-				cut--
-			}
-			line = line[:cut] + " …"
-		}
-		pg.lines[i] = strings.ReplaceAll(line, "\t", "    ")
-	}
+	pg := &textPage{lines: lines, used: v.clock}
 	if len(v.pages) >= maxPages {
 		oldest, used := -1, ^uint64(0)
 		for k, kept := range v.pages {
@@ -200,6 +188,57 @@ func (v *Large) page(p int) *textPage {
 	}
 	v.pages[p] = pg
 	return pg
+}
+
+// readLines reads the lines of r, each cut to maxLineBytes, so a line of
+// megabytes costs no more memory than a short one.
+func readLines(r io.Reader) ([]string, error) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	lines := make([]string, 0, pageLines)
+	head := make([]byte, 0, maxLineBytes+1)
+	for {
+		head = head[:0]
+		ended, eof := false, false
+		for !ended {
+			chunk, err := br.ReadSlice('\n')
+			if n := min(len(chunk), cap(head)-len(head)); n > 0 {
+				head = append(head, chunk[:n]...)
+			}
+			switch {
+			case err == nil:
+				ended = true
+			case errors.Is(err, bufio.ErrBufferFull):
+			case errors.Is(err, io.EOF):
+				ended, eof = true, true
+			default:
+				return nil, err
+			}
+		}
+		if eof && len(head) == 0 {
+			return lines, nil
+		}
+		lines = append(lines, shownLine(head))
+		if eof {
+			return lines, nil
+		}
+	}
+}
+
+// shownLine decodes the start of a line as the list shows it: up to
+// maxLineBytes, cut at a whole character, with tabs as four spaces.
+func shownLine(b []byte) string {
+	b = bytes.TrimSuffix(b, []byte{'\n'})
+	b = bytes.TrimSuffix(b, []byte{'\r'})
+	more := ""
+	if len(b) > maxLineBytes {
+		cut := maxLineBytes
+		for cut > 0 && !utf8.RuneStart(b[cut]) {
+			cut--
+		}
+		b, more = b[:cut], " …"
+	}
+	text, _ := view.DecodeText(b)
+	return strings.ReplaceAll(text, "\t", "    ") + more
 }
 
 func (v *Large) line(i int) string {
@@ -370,6 +409,8 @@ func (v *Large) Status() view.Status {
 	v.mu.Unlock()
 	progress := view.GroupDigits(lines) + " lines"
 	switch {
+	case lines == 1 && done && err == nil:
+		progress = "1 line"
 	case err != nil:
 		progress = "Platen stopped reading this file: " + err.Error()
 	case !done:

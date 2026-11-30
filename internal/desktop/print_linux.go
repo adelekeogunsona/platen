@@ -34,10 +34,19 @@ var gtkPrint struct {
 	visitPrinter, listed, jobSent uintptr
 	// fileJobs maps a print job of a PDF file to its result.
 	fileJobs map[uintptr]chan error
-	// found collects the printers of the running enumeration, and listDone
-	// receives them when it ends.
-	found    []foundPrinter
-	listDone chan []foundPrinter
+	// enumerations are the running printer enumerations by id, the data
+	// their callbacks get.
+	enumerations map[uintptr]*enumeration
+	nextID       uintptr
+}
+
+// enumeration collects the printers that one gtk_enumerate_printers call
+// finds. done receives them when it ends, unless the caller stopped
+// waiting: then the printers are released.
+type enumeration struct {
+	found     []foundPrinter
+	done      chan []foundPrinter
+	abandoned bool
 }
 
 // foundPrinter is a printer with a reference to its GtkPrinter.
@@ -45,9 +54,6 @@ type foundPrinter struct {
 	Printer
 	ptr uintptr
 }
-
-// enumerating lets one printer enumeration run at a time.
-var enumerating sync.Mutex
 
 func loadGTKPrint() error {
 	gtkPrint.once.Do(func() {
@@ -72,18 +78,26 @@ func loadGTKPrint() error {
 		purego.RegisterLibFunc(&g.jobSend, lib, "gtk_print_job_send")
 
 		g.fileJobs = map[uintptr]chan error{}
-		g.visitPrinter = purego.NewCallback(func(printer, _ uintptr) bool {
-			if !g.printerIsVirtual(printer) {
+		g.enumerations = map[uintptr]*enumeration{}
+		g.visitPrinter = purego.NewCallback(func(printer, id uintptr) bool {
+			if e := g.enumerations[id]; e != nil && !g.printerIsVirtual(printer) {
 				p := Printer{Name: g.printerName(printer), Default: g.printerIsDefault(printer)}
-				g.found = append(g.found, foundPrinter{Printer: p, ptr: g.objectRef(printer)})
+				e.found = append(e.found, foundPrinter{Printer: p, ptr: g.objectRef(printer)})
 			}
 			return false
 		})
-		g.listed = purego.NewCallback(func(_ uintptr) {
-			if g.listDone != nil {
-				g.listDone <- g.found
+		g.listed = purego.NewCallback(func(id uintptr) {
+			e := g.enumerations[id]
+			delete(g.enumerations, id)
+			switch {
+			case e == nil:
+			case e.abandoned:
+				for _, p := range e.found {
+					g.unref(p.ptr)
+				}
+			default:
+				e.done <- e.found
 			}
-			g.found, g.listDone = nil, nil
 		})
 		g.jobSent = purego.NewCallback(func(job, _, gerr uintptr) {
 			done := g.fileJobs[job]
@@ -122,24 +136,36 @@ func gerrorMessage(gerr uintptr) string {
 // running while the print backends answer. Release the result with
 // releasePrinters.
 func findPrinters() ([]foundPrinter, error) {
-	enumerating.Lock()
-	defer enumerating.Unlock()
-	done := make(chan []foundPrinter, 1)
+	e := &enumeration{done: make(chan []foundPrinter, 1)}
+	var id uintptr
 	var err error
 	mygo.RunOnMain(func() {
 		if err = loadGTKPrint(); err != nil {
 			return
 		}
-		gtkPrint.found, gtkPrint.listDone = nil, done
-		gtkPrint.enumeratePrinters(gtkPrint.visitPrinter, 0, gtkPrint.listed, false)
+		g := &gtkPrint
+		g.nextID++
+		id = g.nextID
+		g.enumerations[id] = e
+		g.enumeratePrinters(g.visitPrinter, id, g.listed, false)
 	})
 	if err != nil {
 		return nil, err
 	}
 	select {
-	case list := <-done:
+	case list := <-e.done:
 		return list, nil
 	case <-time.After(8 * time.Second):
+		var list []foundPrinter
+		mygo.RunOnMain(func() {
+			// The enumeration may end in between: then its printers are here.
+			select {
+			case list = <-e.done:
+			default:
+				e.abandoned = true
+			}
+		})
+		releasePrinters(list)
 		return nil, errors.New("The printers took too long to answer.")
 	}
 }

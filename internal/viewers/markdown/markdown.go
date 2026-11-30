@@ -181,10 +181,14 @@ func (v *Viewer) followLink(offset int) {
 	}
 }
 
+// wordCount counts the words once the text changes, and lets the images
+// of blocks of HTML go whose URLs are missing from the text.
 func (v *Viewer) wordCount() int {
 	if ver := v.ed.St.Buffer.Version(); ver != v.counted || v.counted == 0 {
 		v.counted = ver
-		v.words = len(strings.Fields(v.ed.St.Buffer.String()))
+		text := v.ed.St.Buffer.String()
+		v.words = len(strings.Fields(text))
+		v.htmlImages.prune(text)
 	}
 	return v.words
 }

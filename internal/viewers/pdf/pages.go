@@ -89,13 +89,16 @@ type Pages struct {
 	// OnFirstPage runs once the first page shows.
 	OnFirstPage func()
 
-	mu     sync.Mutex
-	queue  map[int]float64
-	focus  int
-	jobs   []func(d *document)
-	wake   chan struct{}
-	stop   chan struct{}
-	closed bool
+	mu    sync.Mutex
+	queue map[int]float64
+	focus int
+	jobs  []func(d *document)
+	// finding is the query the worker searches for; searches of earlier
+	// queries end when they come up.
+	finding string
+	wake    chan struct{}
+	stop    chan struct{}
+	closed  bool
 }
 
 // OpenPages reads the PDF at path.
@@ -308,6 +311,12 @@ func (p *Pages) View(c *ui.Context) ui.Element {
 		p.scroll.X, p.scroll.Y = max(0, p.anchor[0]), max(0, p.anchor[1])
 		p.anchor = nil
 	}
+	// The toolbar drew before the pages: it shows a new page in view on
+	// the next frame.
+	if page := p.inView(); page != p.page {
+		p.page = page
+		c.Invalidate()
+	}
 	s := float32(pointDIPs * p.zoom)
 	widest := float32(0)
 	for _, sz := range p.sizes {
@@ -364,6 +373,7 @@ func (p *Pages) View(c *ui.Context) ui.Element {
 	p.current = min(p.current, len(p.matches)-1)
 	p.request(first, last)
 	p.readTexts(first, last, nil)
+	p.dropTexts(first, last)
 	if len(p.left) != len(p.sizes) {
 		p.left = make([]float32, len(p.sizes))
 	}
@@ -377,7 +387,7 @@ func (p *Pages) View(c *ui.Context) ui.Element {
 	return el
 }
 
-// layout places the pages, and finds the one in view.
+// layout places the pages.
 func (p *Pages) layout() {
 	s := float32(pointDIPs * p.zoom)
 	if len(p.top) != len(p.sizes) {
@@ -388,13 +398,18 @@ func (p *Pages) layout() {
 		p.top[i] = y
 		y += float32(sz[1])*s + gap
 	}
+}
+
+// inView is the page at a third of the view's height, from 0.
+func (p *Pages) inView() int {
 	at := p.scroll.Y + p.view.H/3
-	p.page = 0
+	page := 0
 	for i, top := range p.top {
 		if top <= at {
-			p.page = i
+			page = i
 		}
 	}
+	return page
 }
 
 // visible is the range of pages in view, with one on each side.
@@ -536,6 +551,9 @@ func (p *Pages) Find(query string) {
 		return
 	}
 	p.query, p.matches, p.current, p.searching = query, nil, 0, query
+	p.mu.Lock()
+	p.finding = query
+	p.mu.Unlock()
 	if query == "" {
 		return
 	}
@@ -544,6 +562,12 @@ func (p *Pages) Find(query string) {
 	for k := range n {
 		page := (from + k) % n
 		p.do(func(d *document) {
+			p.mu.Lock()
+			stale := p.finding != query
+			p.mu.Unlock()
+			if stale {
+				return
+			}
 			ms := d.find(page, query)
 			p.win.Update(func() {
 				if p.searching != query {
@@ -598,7 +622,12 @@ func (p *Pages) Step(d int) {
 }
 
 // ClearFind drops the matches.
-func (p *Pages) ClearFind() { p.query, p.matches, p.searching = "", nil, "" }
+func (p *Pages) ClearFind() {
+	p.query, p.matches, p.searching = "", nil, ""
+	p.mu.Lock()
+	p.finding = ""
+	p.mu.Unlock()
+}
 
 func itoa(n int) string {
 	if n == 0 {

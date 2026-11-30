@@ -251,6 +251,16 @@ func (p *Pages) readTexts(first, last int, done func()) {
 	})
 }
 
+// dropTexts lets the texts of the pages out of first to last go. They are
+// read again when they show, or when a copy needs them.
+func (p *Pages) dropTexts(first, last int) {
+	for i := range p.asked {
+		if (i < first || i > last) && p.asked[i] {
+			p.texts[i], p.asked[i] = nil, false
+		}
+	}
+}
+
 // selectedText is the text selected, with a line break between pages.
 func (p *Pages) selectedText() string {
 	start, end := p.sel.ordered()
