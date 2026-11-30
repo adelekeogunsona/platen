@@ -42,7 +42,8 @@ func (a *App) tabStrip(c *ui.Context) {
 		strip := ui.Scroll(c.Key("tabs")).Row().AlignItems(ui.End).Gap(2).MinWidth(0).Shrink(1).
 			ScrollbarAxes(true, false).Scrollbars(false)
 		strip.Children(func() {
-			for _, tab := range a.tabs {
+			// A tab closes or moves while the strip draws: range over a copy.
+			for _, tab := range slices.Clone(a.tabs) {
 				a.tabItem(c, tab)
 			}
 		})
