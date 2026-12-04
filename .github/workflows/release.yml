@@ -47,6 +47,10 @@ jobs:
           go-version-file: go.mod
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      # Go embeds internal/web/dist, and MyGo compiles the Go code before
+      # its build command runs.
+      - name: Build the web view scripts
+        run: bun run build:web
       - name: Install NSIS for the Windows installer
         if: matrix.name == 'Windows'
         run: sudo apt-get update && sudo apt-get install -y nsis
