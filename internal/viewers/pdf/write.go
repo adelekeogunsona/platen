@@ -6,40 +6,45 @@ import (
 )
 
 // WritePages writes pages, counted from 1, of the PDF at src to a new
-// PDF at dst, in order, as Poppler draws them for printing.
+// PDF at dst, in order, as they are in src.
 func WritePages(src, dst string, pages []int) error {
+	if len(pages) == 0 {
+		return errors.New("Choose the pages to save.")
+	}
 	d, err := openDocument(src)
 	if err != nil {
 		return err
 	}
 	defer d.close()
-	if len(pages) == 0 {
-		return errors.New("Choose the pages to save.")
+	var indices []int32
+	for _, n := range pages {
+		if n >= 1 && n <= len(d.sizes) {
+			indices = append(indices, int32(n-1))
+		}
 	}
-	first := pages[0] - 1
-	if first < 0 || first >= len(d.sizes) {
+	if len(indices) == 0 {
 		return errors.New("This PDF has no such page.")
 	}
-	popplerMu.Lock()
-	defer popplerMu.Unlock()
-	surface := poppler.pdfSurfaceCreate(dst, d.sizes[first][0], d.sizes[first][1])
-	cr := poppler.cairoCreate(surface)
-	for _, n := range pages {
-		i := n - 1
-		if i < 0 || i >= len(d.sizes) {
-			continue
-		}
-		poppler.pdfSurfaceSetSize(surface, d.sizes[i][0], d.sizes[i][1])
-		page := poppler.documentGetPage(d.handle, int32(i))
-		poppler.pageRenderPrinting(page, cr)
-		poppler.objectUnref(page)
-		poppler.cairoShowPage(cr)
+	f, err := os.Create(dst)
+	if err != nil {
+		return err
 	}
-	poppler.cairoDestroy(cr)
-	poppler.surfaceFinish(surface)
-	status := poppler.surfaceStatus(surface)
-	poppler.surfaceDestroy(surface)
-	if status != 0 {
+	mu.Lock()
+	out := pdfium.createDocument()
+	ok := out != 0 && pdfium.importPages(out, d.handle, &indices[0], uint32(len(indices)), 0) != 0
+	if ok {
+		writing, writeErr = f, nil
+		ok = pdfium.saveAsCopy(out, &fileWrite{version: 1, writeBlock: writeBlock}, saveNoIncremental) != 0 && writeErr == nil
+		writing = nil
+	}
+	if out != 0 {
+		pdfium.closeDocument(out)
+	}
+	mu.Unlock()
+	if err := f.Close(); err != nil {
+		ok = false
+	}
+	if !ok {
 		os.Remove(dst)
 		return errors.New("Platen could not write the PDF file.")
 	}

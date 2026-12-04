@@ -11,6 +11,9 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// PrintsToPrinters is true: Platen sends PDF files to CUPS printers.
+const PrintsToPrinters = true
+
 // gtkPrint holds the GTK functions that list the printers and send PDF
 // files to them. Use them on the main thread.
 var gtkPrint struct {

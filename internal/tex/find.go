@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,9 @@ import (
 // looks in these folders as well as on PATH. Newer TeX Live years come first.
 func searchDirs() []string {
 	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "windows" {
+		return windowsDirs(home)
+	}
 	var dirs []string
 	for _, pattern := range []string{
 		"/usr/local/texlive/*/bin/*",
@@ -40,11 +44,26 @@ func searchDirs() []string {
 	)
 }
 
+// windowsDirs are the folders of TeX Live, MiKTeX and TinyTeX on Windows.
+func windowsDirs(home string) []string {
+	local, roaming := os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")
+	programs := os.Getenv("ProgramFiles")
+	matches, _ := filepath.Glob(`C:\texlive\*\bin\*`)
+	slices.Sort(matches)
+	slices.Reverse(matches)
+	return append(matches,
+		filepath.Join(local, `Programs\MiKTeX\miktex\bin\x64`),
+		filepath.Join(programs, `MiKTeX\miktex\bin\x64`),
+		filepath.Join(roaming, `TinyTeX\bin\windows`),
+		filepath.Join(home, `.cargo\bin`),
+	)
+}
+
 // lookup finds the program name: in folder when the user set one, then on
 // PATH, then in the usual TeX folders.
 func lookup(folder, name string) string {
 	if folder != "" {
-		if path := filepath.Join(folder, name); isProgram(path) {
+		if path := program(folder, name); path != "" {
 			return path
 		}
 	}
@@ -52,16 +71,21 @@ func lookup(folder, name string) string {
 		return path
 	}
 	for _, dir := range searchDirs() {
-		if path := filepath.Join(dir, name); isProgram(path) {
+		if path := program(dir, name); path != "" {
 			return path
 		}
 	}
 	return ""
 }
 
-func isProgram(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+// program is the path of the program name in dir, with the extension
+// Windows gives programs, or "" when dir has none.
+func program(dir, name string) string {
+	path, err := exec.LookPath(filepath.Join(dir, name))
+	if err != nil {
+		return ""
+	}
+	return path
 }
 
 // tools are the TeX programs Platen uses, by name, with their paths.

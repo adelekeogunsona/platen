@@ -96,4 +96,14 @@ type PrintJob struct {
 	PDF string
 	// Prepare runs first, as a TeX compile of unsaved edits.
 	Prepare func() error
+	// Paper is the size of the document's own pages, as a presentation's
+	// slides. The dialog offers it first among the paper sizes and picks
+	// it, with no margins.
+	Paper *Paper
+}
+
+// Paper is a paper size of a document's own.
+type Paper struct {
+	Label string
+	Size  mygo.PageSize
 }

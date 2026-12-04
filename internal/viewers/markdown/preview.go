@@ -132,7 +132,12 @@ func (v *Viewer) setTask(line int, checked bool) {
 // with a copy button in its top right corner.
 func (v *Viewer) codeBlock(c *ui.Context, b *md.CodeBlockView) {
 	t := theme.T()
-	box := ui.Column(c).Background(t.Code).Radius(theme.RadiusMD)
+	th := v.md.Theme
+	// The body pads its top by a quarter em, for the header row of
+	// MyGo's own block. This block has no header, so its top pads as much
+	// as its bottom.
+	top := th.FontSize * (th.CodeBlockPadding - 0.25)
+	box := ui.Column(c).Background(t.Code).Radius(theme.RadiusMD).Padding(top, 0, 0, 0)
 	box.Children(func() {
 		b.Body(c)
 		copyButton(c, b.Code(), &v.copied, b.Index)

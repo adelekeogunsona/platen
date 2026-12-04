@@ -37,7 +37,7 @@ type bitmap struct {
 	scale float64
 }
 
-// Pages shows the pages of a PDF on the bed: each drawn by Poppler on a
+// Pages shows the pages of a PDF on the bed: each drawn by PDFium on a
 // worker goroutine, at least at twice the window's pixels, only those in
 // view and one on each side kept.
 type Pages struct {

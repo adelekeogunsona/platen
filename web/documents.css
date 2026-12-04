@@ -606,6 +606,9 @@
   #print-root .print-sheet:last-child {
     break-after: auto;
   }
+  #print-root .print-sheet.slide {
+    overflow: hidden;
+  }
   #print-root .print-sheet > img {
     display: block;
     max-width: 100%;

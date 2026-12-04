@@ -30,7 +30,9 @@ type Viewer struct {
 	fitted, rail bool
 	// at is the page or slide in view, from 0, of count.
 	at, count int
-	ready     bool
+	// slide is the size of a slide in CSS pixels.
+	slide [2]float64
+	ready bool
 }
 
 // OpenDOCX shows a DOCX document.
@@ -80,6 +82,7 @@ func (v *Viewer) message(m web.Message) {
 		v.scale = num("scale")
 		if v.slides {
 			v.at, v.count = int(num("slide")), int(num("slides"))
+			v.slide = [2]float64{num("width"), num("height")}
 			v.fitted, _ = m.State["fitted"].(bool)
 		} else {
 			v.at, v.count = int(num("page")), int(num("pages"))
@@ -104,7 +107,9 @@ func (v *Viewer) Toolbar(c *ui.Context) {
 
 func (v *Viewer) Content(c *ui.Context) {
 	v.page.Theme(v.doc.Host.View().Palette, theme.T())
-	ui.WebView(c, v.page.View()).Fill()
+	// The arrow keys turn the pages, and the app's shortcuts reach the
+	// window from the page.
+	v.page.Show(c, true).Fill()
 }
 
 func (v *Viewer) Status() view.Status {
@@ -135,14 +140,20 @@ func (v *Viewer) Zoom(step int) {
 	v.call("zoom", min(hi, max(lo, kit.StepZoom(v.scale, step, kit.ZoomSteps))))
 }
 
-// PrintJob prints the pages or slides as they show, one to a sheet.
+// PrintJob prints the pages or slides as they show, one to a sheet, and
+// offers the slide's size as the paper of a presentation.
 func (v *Viewer) PrintJob() *view.PrintJob {
 	if !v.ready {
 		return nil
 	}
-	return &view.PrintJob{Layout: func(scale int, opts mygo.PDFOptions) ([]byte, error) {
+	job := &view.PrintJob{Layout: func(scale int, opts mygo.PDFOptions) ([]byte, error) {
 		return v.page.PrintToPDF(scale, opts)
 	}}
+	if w, h := v.slide[0], v.slide[1]; v.slides && w > 0 && h > 0 {
+		// CSS draws 96 pixels to the inch.
+		job.Paper = &view.Paper{Label: "Slide size", Size: mygo.PageSize{Width: w / 96, Height: h / 96}}
+	}
+	return job
 }
 
 // Reload reads the file again after it changed on disk.

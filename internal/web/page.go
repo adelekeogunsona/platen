@@ -52,6 +52,9 @@ type Page struct {
 	// taking is true while a take of the page's messages runs, and again
 	// when the title changed during it.
 	taking, again bool
+	// ready is set on the main thread by the page's first ready message,
+	// and focused once the page took the keyboard.
+	ready, focused bool
 }
 
 // Open starts the page name, such as "docx", in a web view of win: the
@@ -141,6 +144,9 @@ func (p *Page) deliver(list string) {
 		if m.Kind == "state" {
 			json.Unmarshal(raw, &m.State)
 		}
+		if m.Kind == "ready" {
+			p.win.Update(func() { p.ready = true })
+		}
 		if m.Kind == "link" {
 			if p.OnLink != nil && (strings.HasPrefix(m.Href, "https://") || strings.HasPrefix(m.Href, "http://")) {
 				p.win.Update(func() { p.OnLink(m.Href) })
@@ -153,8 +159,22 @@ func (p *Page) deliver(list string) {
 	}
 }
 
-// View is the web view to show with ui.WebView.
+// View is the page's web view.
 func (p *Page) View() *mygo.WebView { return p.view }
+
+// Show draws the page's web view. With keyboard, the page takes the
+// keyboard once it is ready, so its keys and the app's shortcuts work
+// before the user clicks it. MyGo 0.10 on GTK leaves the window with no
+// focused widget when a window's first web view opens before the window is
+// active, and the window then drops every key.
+func (p *Page) Show(c *ui.Context, keyboard bool) ui.Element {
+	el := ui.WebView(c, p.view)
+	if keyboard && p.ready && !p.focused {
+		p.focused = true
+		p.view.Focus()
+	}
+	return el
+}
 
 // Theme gives the page the colors and fonts of t, the tokens the native
 // UI draws with, and palette, whose light variant prints. It is cheap to

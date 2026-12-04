@@ -13,8 +13,10 @@ import (
 
 // PrintOptions describe how a document goes on paper.
 type PrintOptions struct {
-	// Paper is a4, a3, a5, letter, legal or tabloid.
-	Paper     string
+	// Paper is a4, a3, a5, letter, legal, tabloid, or own for Own.
+	Paper string
+	// Own is the size of the document's own pages.
+	Own       mygo.PageSize
 	Landscape bool
 	// Margins is default, narrow, wide or none.
 	Margins string
@@ -53,6 +55,18 @@ var papers = map[string]mygo.PageSize{
 	"tabloid": mygo.PageTabloid,
 }
 
+// OwnPaper is the Paper of a document's own page size.
+const OwnPaper = "own"
+
+// media is the CUPS media name of o's paper.
+func (o PrintOptions) media() (string, bool) {
+	if o.Paper == OwnPaper && o.Own.Width > 0 && o.Own.Height > 0 {
+		return fmt.Sprintf("Custom.%.2fx%.2fin", o.Own.Width, o.Own.Height), true
+	}
+	m, ok := cupsMedia[o.Paper]
+	return m, ok
+}
+
 // margins in inches.
 var margins = map[string]float64{"default": 0.4, "narrow": 0.25, "wide": 1, "none": 0}
 
@@ -60,7 +74,10 @@ var margins = map[string]float64{"default": 0.4, "narrow": 0.25, "wide": 1, "non
 // margins, with backgrounds.
 func (o PrintOptions) PDF() mygo.PDFOptions {
 	size, ok := papers[o.Paper]
-	if !ok {
+	switch {
+	case o.Paper == OwnPaper && o.Own.Width > 0 && o.Own.Height > 0:
+		size = o.Own
+	case !ok:
 		size = mygo.PageA4
 	}
 	m, ok := margins[o.Margins]
@@ -130,7 +147,7 @@ func PrintFile(path, title string, opts PrintOptions) error {
 	if len(ranges) > 0 {
 		options["page-ranges"] = formatRanges(ranges)
 	}
-	if media, ok := cupsMedia[opts.Paper]; ok {
+	if media, ok := opts.media(); ok {
 		options["media"] = media
 	}
 	return printFile(opts.Printer, path, title, options)

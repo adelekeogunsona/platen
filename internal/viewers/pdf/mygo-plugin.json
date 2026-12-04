@@ -1,0 +1,29 @@
+{
+  "libraries": [
+    {
+      "name": "pdfium",
+      "files": {
+        "linux-amd64": {
+          "name": "libpdfium.so",
+          "url": "https://github.com/adelekeogunsona/platen/releases/download/pdfium-8193/pdfium-8193-linux-amd64.so",
+          "sha256": "1142a56ba73b59095b561a3e77748a7be9bf07fdf4b33cc1038b58e2f0c30120"
+        },
+        "darwin-arm64": {
+          "name": "libpdfium.dylib",
+          "url": "https://github.com/adelekeogunsona/platen/releases/download/pdfium-8193/pdfium-8193-darwin-arm64.dylib",
+          "sha256": "a0d98721cc6107ac5e429183e55c4590bd8515ffb21f5a871c790f298303657c"
+        },
+        "darwin-amd64": {
+          "name": "libpdfium.dylib",
+          "url": "https://github.com/adelekeogunsona/platen/releases/download/pdfium-8193/pdfium-8193-darwin-amd64.dylib",
+          "sha256": "3b68d7185f2eba2080e61e1422f064a1505b82d27d774bd7c7f5ba8c0f38cfd5"
+        },
+        "windows-amd64": {
+          "name": "pdfium.dll",
+          "url": "https://github.com/adelekeogunsona/platen/releases/download/pdfium-8193/pdfium-8193-windows-amd64.dll",
+          "sha256": "c77f05e64e9f096bf2f1259cb0223510463c895232e4aa4eca210a4f5c972341"
+        }
+      }
+    }
+  ]
+}

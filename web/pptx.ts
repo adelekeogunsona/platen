@@ -25,7 +25,7 @@ const thumbs: HTMLButtonElement[] = [];
 guard();
 
 function report(): void {
-  send({ kind: "state", slide, slides: viewer?.slideCount ?? 0, scale, fitted });
+  send({ kind: "state", slide, slides: viewer?.slideCount ?? 0, scale, fitted, width: viewer?.slideWidth ?? 0, height: viewer?.slideHeight ?? 0 });
 }
 
 function fitScale(): number | null {
@@ -172,7 +172,11 @@ async function printSlides(root: HTMLElement): Promise<void> {
   for (let i = 0; i < viewer.slideCount; i++) {
     const sheet = document.createElement("div");
     sheet.className = "print-sheet slide";
-    sheet.style.cssText = `position:relative;width:${viewer.slideWidth}px;height:${viewer.slideHeight}px`;
+    // A pixel shorter than the slide. WebKit lays print pages out in whole
+    // CSS pixels and rounds the page height down, so on paper of the
+    // slide's size a sheet as tall as the slide spills a blank page. The
+    // sheet clips the slide's last pixel row.
+    sheet.style.cssText = `position:relative;width:${viewer.slideWidth}px;height:${viewer.slideHeight - 1}px`;
     root.append(sheet);
     const handle = viewer.renderSlideToContainer(i, sheet, 1);
     await handle?.ready;

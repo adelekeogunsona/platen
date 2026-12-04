@@ -1,54 +1,27 @@
 package desktop
 
-import (
-	"os/exec"
-	"slices"
-	"strings"
-	"sync"
-)
+import "github.com/egoist/mygo/ui"
 
-// FontList holds installed system font families discovered via fontconfig.
+// FontList holds the font families installed on the system, sorted by
+// name with case ignored.
 type FontList struct {
 	All  []string
 	Mono []string
 }
 
-var (
-	fontsOnce sync.Once
-	fontsList FontList
-)
-
-// SystemFonts returns sorted lists of installed system font families.
+// SystemFonts lists the system's font families, and its monospaced ones
+// apart. The fonts Platen bundles are left out. The first call takes a
+// while with many fonts installed, so call it off the main thread.
 func (d *Desktop) SystemFonts() FontList {
-	fontsOnce.Do(func() {
-		fontsList = FontList{
-			All:  fcList(":"),
-			Mono: fcList(":spacing=100"),
+	list := FontList{All: []string{}, Mono: []string{}}
+	for _, f := range ui.FontFamilies() {
+		if f.Registered {
+			continue
 		}
-	})
-	return fontsList
-}
-
-func fcList(pattern string) []string {
-	out, err := exec.Command("fc-list", pattern, "family").Output()
-	if err != nil {
-		return []string{}
-	}
-	seen := map[string]struct{}{}
-	for _, line := range strings.Split(string(out), "\n") {
-		for _, part := range strings.Split(line, ",") {
-			name := strings.TrimSpace(part)
-			if name != "" {
-				seen[name] = struct{}{}
-			}
+		list.All = append(list.All, f.Name)
+		if f.Monospaced {
+			list.Mono = append(list.Mono, f.Name)
 		}
 	}
-	list := make([]string, 0, len(seen))
-	for name := range seen {
-		list = append(list, name)
-	}
-	slices.SortFunc(list, func(a, b string) int {
-		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
-	})
 	return list
 }

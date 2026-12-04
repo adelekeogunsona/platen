@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"platen/internal/desktop"
@@ -119,6 +120,14 @@ func (a *App) print(tab *Tab) {
 	if rememberedPrint != nil {
 		set = *rememberedPrint
 	}
+	switch {
+	case job.Paper != nil:
+		size := job.Paper.Size
+		set.paper, set.margins, set.landscape = desktop.OwnPaper, "none", size.Width > size.Height
+	case set.paper == desktop.OwnPaper:
+		d := defaultPrintSettings()
+		set.paper, set.margins = d.paper, d.margins
+	}
 	s := &printState{tab: tab, job: job, set: set, open: true, loading: true,
 		scaleText: strconv.Itoa(set.scale), copiesText: strconv.Itoa(set.copies)}
 	a.printing = s
@@ -192,11 +201,31 @@ func (a *App) relayout(s *printState) {
 	})
 }
 
+// options are the print options of set for the job.
+func (s *printState) options(set printSettings) desktop.PrintOptions {
+	opts := desktop.PrintOptions{Paper: set.paper, Landscape: set.landscape, Margins: set.margins, Scale: set.scale, Copies: set.copies, Printer: set.printer}
+	if s.job.Paper != nil {
+		// Paper sizes stand in portrait, and a wide page lies in landscape.
+		size := s.job.Paper.Size
+		opts.Own = mygo.PageSize{Width: min(size.Width, size.Height), Height: max(size.Width, size.Height)}
+	}
+	return opts
+}
+
+// papers are the paper sizes the dialog offers for the job.
+func (s *printState) papers() []kit.OptionGroup {
+	if s.job.Paper == nil {
+		return paperOptions
+	}
+	own := kit.Option{Value: desktop.OwnPaper, Label: s.job.Paper.Label}
+	return []kit.OptionGroup{{Options: append([]kit.Option{own}, paperOptions[0].Options...)}}
+}
+
 // writeLayout prints the layout for set to a temporary PDF file.
 func (s *printState) writeLayout(set printSettings) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	opts := desktop.PrintOptions{Paper: set.paper, Landscape: set.landscape, Margins: set.margins, Scale: set.scale}
+	opts := s.options(set)
 	data, err := s.job.Layout(opts.ScalePercent(), opts.PDF())
 	if err != nil {
 		return "", err
@@ -284,7 +313,7 @@ func suggestedPDF(tab *Tab, pages string) string {
 
 func (a *App) submitPrint(s *printState, pages []int) {
 	set := s.set
-	opts := desktop.PrintOptions{Paper: set.paper, Landscape: set.landscape, Margins: set.margins, Scale: set.scale, Copies: set.copies, Printer: set.printer}
+	opts := s.options(set)
 	if pages != nil {
 		opts.Pages = set.pages
 	}
@@ -504,6 +533,9 @@ func (a *App) printSettings(c *ui.Context, s *printState, isPDF, toPrinter, inva
 					dest = append(dest, kit.Option{Value: p.Name, Label: p.Name})
 				}
 				kit.Select(c, &s.set.printer, []kit.OptionGroup{{Options: dest}})
+				if !desktop.PrintsToPrinters {
+					ui.Text(c, "Platen saves a PDF here. Print it from your PDF reader.").FontSize(theme.TextXS).TextColor(t.InkMuted)
+				}
 			})
 			printField(c, "Pages", func() {
 				r := 0
@@ -538,7 +570,7 @@ func (a *App) printSettings(c *ui.Context, s *printState, isPDF, toPrinter, inva
 				})
 			}
 			if !isPDF || toPrinter {
-				printField(c, "Paper size", func() { kit.Select(c, &s.set.paper, paperOptions) })
+				printField(c, "Paper size", func() { kit.Select(c, &s.set.paper, s.papers()) })
 			}
 			if isPDF {
 				return

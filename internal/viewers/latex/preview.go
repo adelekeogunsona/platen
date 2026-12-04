@@ -85,10 +85,12 @@ func (p *Preview) view(c *ui.Context) {
 		go p.page.Invoke("zoom", z)
 	}
 	p.schedule(c)
-	if host.View().TeXSplit && p.v.mode() == "source" {
+	split := host.View().TeXSplit && p.v.mode() == "source"
+	if split {
 		p.follow()
 	}
-	ui.WebView(c, p.page.View()).Fill()
+	// Beside the source, the editor keeps the keyboard.
+	p.page.Show(c, !split).Fill()
 }
 
 func (p *Preview) start() bool {

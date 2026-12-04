@@ -1,7 +1,7 @@
 {
   "name": "platen",
   "version": "0.2.0",
-  "description": "Fast, local-only file viewer and text editor for Linux",
+  "description": "Fast, local-only file viewer and text editor",
   "license": "MIT",
   "author": "Adeleke",
   "homepage": "https://github.com/adelekeogunsona/platen",

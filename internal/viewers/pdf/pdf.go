@@ -1,6 +1,6 @@
-// Package pdf shows PDF files read-only: pages drawn by the system's
-// Poppler on a worker goroutine, the outline in a rail, internal and web
-// links, find, and zoom that fits the window's width until the user zooms.
+// Package pdf shows PDF files read-only: pages drawn by PDFium on a
+// worker goroutine, the outline in a rail, internal and web links, find,
+// and zoom that fits the window's width until the user zooms.
 package pdf
 
 import (

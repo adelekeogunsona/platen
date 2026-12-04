@@ -98,8 +98,8 @@ func (t *pageText) line(index int) (int, int) {
 
 // highlights merges the boxes of runes start to end into one box for
 // each run of runes on a line.
-func (t *pageText) highlights(start, end int) []popplerRect {
-	var out []popplerRect
+func (t *pageText) highlights(start, end int) []box {
+	var out []box
 	end = min(end, len(t.boxes))
 	for k := max(start, 0); k < end; k++ {
 		b := t.boxes[k]

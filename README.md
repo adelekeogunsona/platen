@@ -46,7 +46,7 @@ Platen also does these things for every file:
 - `Ctrl+S` saves and `Ctrl+Shift+S` saves as. Platen asks before it closes a tab with unsaved edits.
 - `Ctrl+P` opens a print dialog with a page preview, paper size, margins, scale, and a page range.
 - Light and dark themes, several color palettes, and interface zoom from 75% to 200%.
-- Preferences can make Platen the default app for each file type, and give a type back to its earlier app.
+- On Linux, Preferences can make Platen the default app for each file type, and give a type back to its earlier app.
 
 ## Privacy
 
@@ -56,26 +56,39 @@ DOCX and PPTX files can hold untrusted content. Platen renders them in a web vie
 
 ## Install
 
-Platen targets Linux. Download a package from the [releases page](https://github.com/adelekeogunsona/platen/releases), or build it from source.
+Platen runs on Linux, macOS, and Windows. Download a package from the [releases page](https://github.com/adelekeogunsona/platen/releases), or build it from source.
 
-| Package | Command |
-| --- | --- |
-| Debian and Ubuntu | `sudo apt install ./platen_0.2.0_amd64.deb` |
-| Fedora | `sudo dnf install ./platen-0.2.0-1.x86_64.rpm` |
-| Arch | `makepkg -si` in the folder with the `PKGBUILD` |
-| Any distribution, no root | `sh install.sh platen-0.2.0-linux-amd64.tar.gz` |
+| System | Package | Install |
+| --- | --- | --- |
+| Debian and Ubuntu | `platen_0.2.0_amd64.deb` | `sudo apt install ./platen_0.2.0_amd64.deb` |
+| Fedora | `platen-0.2.0-1.x86_64.rpm` | `sudo dnf install ./platen-0.2.0-1.x86_64.rpm` |
+| Arch | `PKGBUILD` | `makepkg -si` in the folder with the `PKGBUILD` |
+| Any Linux distribution, no root | `platen-0.2.0-linux-amd64.tar.gz` | `sh install.sh platen-0.2.0-linux-amd64.tar.gz` |
+| macOS, Apple silicon and Intel | `platen-0.2.0.dmg` | Open the disk image and drag Platen to Applications |
+| Windows | `platen-setup-0.2.0-amd64.exe` | Run the installer |
 
-Platen needs these system libraries at run time:
+The macOS and Windows builds are unsigned, so each system warns you the first time you open Platen:
 
-- GTK 3
-- WebKitGTK 4.1, for DOCX, PPTX, the TeX preview with no TeX installed, and printing
-- Poppler GLib and Cairo, for PDF pages and the print preview
+- On macOS, Gatekeeper says Apple cannot check Platen for malicious software. Open System Settings > Privacy & Security, and click Open Anyway beside the message about Platen.
+- On Windows, SmartScreen says it protected your PC. Click More info, then Run anyway.
 
-A TeX distribution is optional. Platen finds TeX Live, MiKTeX, TinyTeX, or Tectonic on `PATH` or in their usual install folders. You can also set the folder in Preferences.
+### System libraries
+
+Platen draws PDF pages and the print preview with [PDFium](https://pdfium.googlesource.com/pdfium/), the PDF engine of Chrome, which every build of Platen ships. Its license and those of the libraries in it are in the `licenses/pdfium` folder of the app.
+
+On Linux, Platen needs GTK 3, and WebKitGTK 4.1 for DOCX, PPTX, the TeX preview with no TeX installed, and printing. macOS and Windows have their own web views.
+
+### TeX
+
+A TeX distribution is optional. Platen finds TeX Live, MacTeX, MiKTeX, TinyTeX, or Tectonic on `PATH` or in their usual install folders. You can also set the folder in Preferences.
+
+### Printing
+
+Print sends pages to a printer on Linux and macOS, through CUPS. On Windows, Save as PDF writes the pages to a file that you can print from another app.
 
 ## Build from source
 
-You need Go 1.27, Bun 1.3, and the GTK 3 and WebKitGTK 4.1 development packages. Platen loads Poppler and Cairo at run time, so they need no development packages. On Debian and Ubuntu:
+You need Go 1.27 and Bun 1.3. On Linux you also need the GTK 3 and WebKitGTK 4.1 development packages. On Debian and Ubuntu:
 
 ```bash
 sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev
@@ -89,14 +102,26 @@ sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev
    ```bash
     bunx mygo doctor
    ```
-3. Build the packages into `build/`:
+3. Build the Linux packages into `build/`:
    ```bash
     bun run build
    ```
 
-`bun run build` packages with a `mygo` command line tool built from the MyGo version in `go.mod` with the patches in `patches/mygo/`. Run release builds through it, not through a bare `mygo build`. Its patch adds `StartupNotify=true` to the desktop entry, so a file opened from a file manager brings the open Platen window to the front.
+The macOS and Windows apps build in the release workflow.
 
-macOS and Windows builds are possible from source, but releases are for Linux only.
+Each build downloads the PDFium library of its system once, into MyGo's cache, from the links in `internal/viewers/pdf/mygo-plugin.json`, and checks its SHA-256. The links point to the `pdfium-<build>` release of this repository, which holds the libraries of a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) build. To move to another PDFium build, run `bun scripts/pdfium.ts <build>`, which writes the manifest and the licenses, then `bun scripts/pdfium.ts <build> --upload` to publish the release.
+
+`bun run build` packages with a `mygo` command line tool built from the MyGo version in `go.mod` with the patches in `patches/mygo/`. Run release builds through it, not through a bare `mygo build`. Its patch adds `StartupNotify=true` to the Linux desktop entry, so a file opened from a file manager brings the open Platen window to the front.
+
+### Releases
+
+Push a tag such as `v0.2.0` to GitHub. The workflow in `.github/workflows/release.yml` creates a draft release and builds each system:
+
+- Linux packages on Ubuntu.
+- The Windows installer on Ubuntu.
+- The macOS disk image, for Apple silicon and Intel, on a macOS runner.
+
+It uploads them to the draft. Review the draft and publish it.
 
 ## Development
 
@@ -108,7 +133,7 @@ macOS and Windows builds are possible from source, but releases are for Linux on
 | `go vet ./...` | Check the Go packages |
 | `go run ./bench` | Measure startup time and memory of the packaged binary |
 
-The shell and all viewers are Go, drawn with the [MyGo](https://github.com/egoist/mygo) native UI on GTK 3. Poppler and Cairo draw PDF pages through `purego`. TypeScript in `web/` runs only inside web views, for DOCX, PPTX, the TeX preview with no TeX installed, and print layouts.
+The shell and all viewers are Go, drawn with the [MyGo](https://github.com/egoist/mygo) native UI, on GTK 3 on Linux. PDFium draws PDF pages through `purego`. TypeScript in `web/` runs only inside web views, for DOCX, PPTX, the TeX preview with no TeX installed, and print layouts.
 
 ```text
 main.go               App entry, single-instance lock, viewer registration
