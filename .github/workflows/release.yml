@@ -31,7 +31,7 @@ jobs:
           - name: Linux
             os: ubuntu-latest
             platform: linux/amd64
-            files: build/linux-amd64/*.deb build/linux-amd64/*.rpm build/linux-amd64/*.tar.gz
+            files: build/linux-amd64/*.deb build/linux-amd64/*.rpm build/linux-amd64/*.tar.gz build/linux-amd64/PKGBUILD build/linux-amd64/platen-*x*.png build/linux-amd64/install.sh
           - name: Windows
             os: ubuntu-latest
             platform: windows/amd64
