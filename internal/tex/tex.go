@@ -332,15 +332,18 @@ func (t *Tex) runPasses(ctx context.Context, j *job, tools tools, engine, cwd, m
 	citations := strings.Join(auxCitations.FindAllString(string(aux), -1), "\n")
 	bcf := filepath.Join(j.dir, stem+".bcf")
 	if _, statErr := os.Stat(bcf); statErr == nil && tools.biber != "" {
-		if data, _ := os.ReadFile(bcf); string(data) != j.citations {
-			j.citations = string(data)
+		if data, _ := os.ReadFile(bcf); j.swapCitations(string(data)) {
 			command(ctx, j.dir, env, tools.biber, "--input-directory", cwd, stem).Run()
 			ranBibliography = true
 		}
-	} else if strings.Contains(citations, `\bibdata`) && tools.bibtex != "" && citations != j.citations {
-		j.citations = citations
+	} else if strings.Contains(citations, `\bibdata`) && tools.bibtex != "" && j.swapCitations(citations) {
 		command(ctx, j.dir, env, tools.bibtex, stem).Run()
 		ranBibliography = true
+	}
+	if ranBibliography && ctx.Err() != nil {
+		// The bibliography of a canceled compile may be half written, so the
+		// next compile runs BibTeX or Biber again.
+		j.swapCitations("")
 	}
 	for n := 0; n < 3 && ctx.Err() == nil; n++ {
 		if !ranBibliography && !needsRerun(logText) {
@@ -352,6 +355,18 @@ func (t *Tex) runPasses(ctx context.Context, j *job, tools tools, engine, cwd, m
 		}
 	}
 	return logText, nil
+}
+
+// swapCitations stores the citations of a compile and reports whether they
+// differ from the last stored ones.
+func (j *job) swapCitations(citations string) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if citations == j.citations {
+		return false
+	}
+	j.citations = citations
+	return true
 }
 
 var rerun = regexp.MustCompile(`Rerun to get|Label\(s\) may have changed|Please rerun LaTeX|rerun LaTeX`)

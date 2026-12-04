@@ -55,7 +55,21 @@ func New(onChange func(FileChange)) *Files {
 	})}
 }
 
+// WatchError is the error of Open and SaveAs when the file opened or saved
+// but Platen cannot watch it, so its tab misses changes on disk.
+type WatchError struct {
+	Name string
+	Err  error
+}
+
+func (e *WatchError) Error() string {
+	return "Platen cannot watch " + e.Name + ", so its tab does not reload when the file changes on disk."
+}
+
+func (e *WatchError) Unwrap() error { return e.Err }
+
 // Open describes the file at path and watches it for changes until Close.
+// When the watch fails, it returns the file's info with a *WatchError.
 func (s *Files) Open(path string) (FileInfo, error) {
 	info, err := s.Info(path)
 	if err != nil {
@@ -63,6 +77,7 @@ func (s *Files) Open(path string) (FileInfo, error) {
 	}
 	if err := s.watcher.Add(info.Path); err != nil {
 		log.Printf("platen: watch %s: %v", info.Path, err)
+		return info, &WatchError{Name: info.Name, Err: err}
 	}
 	return info, nil
 }
@@ -116,7 +131,8 @@ func (s *Files) Save(path, text string) (FileInfo, error) {
 }
 
 // SaveAs writes text to newPath atomically, watches newPath, and stops
-// watching oldPath when it differs.
+// watching oldPath when it differs. When the watch fails, it returns the
+// saved file's info with a *WatchError.
 func (s *Files) SaveAs(oldPath, newPath, text string) (FileInfo, error) {
 	target, err := cleanPath(newPath)
 	if err != nil {

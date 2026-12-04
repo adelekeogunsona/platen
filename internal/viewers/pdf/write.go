@@ -20,6 +20,8 @@ func WritePages(src, dst string, pages []int) error {
 	if first < 0 || first >= len(d.sizes) {
 		return errors.New("This PDF has no such page.")
 	}
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	surface := poppler.pdfSurfaceCreate(dst, d.sizes[first][0], d.sizes[first][1])
 	cr := poppler.cairoCreate(surface)
 	for _, n := range pages {

@@ -225,8 +225,13 @@ func bibValue(v string) string {
 // authors is a short form of an entry's authors: "Knuth", "Knuth and
 // Lamport", or "Knuth et al.".
 func (e bibEntry) authors() string {
-	names := strings.Split(e.fields["author"], " and ")
-	if names[0] == "" {
+	var names []string
+	for _, n := range strings.Split(e.fields["author"], " and ") {
+		if n = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(n, "and "), " and")); n != "" && n != "and" {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
 		return ""
 	}
 	last := func(n string) string {

@@ -52,6 +52,9 @@ type Pages struct {
 	scroll      ui.ScrollState
 	view        ui.Rect
 	anchor      *[2]float32
+	// pending is the target of a GoTo that comes before the pages are laid
+	// out in the view.
+	pending *Target
 	// top is the offset of each page from the top of the pages.
 	top  []float32
 	page int
@@ -267,7 +270,11 @@ func (p *Pages) fit() float64 {
 
 // GoTo scrolls to a page and a point on it.
 func (p *Pages) GoTo(t Target) {
-	if t.Page < 0 || t.Page >= len(p.sizes) || len(p.top) != len(p.sizes) {
+	if t.Page < 0 || t.Page >= len(p.sizes) {
+		return
+	}
+	if len(p.top) != len(p.sizes) || p.view.W <= 0 {
+		p.pending = &t
 		return
 	}
 	y := p.top[t.Page] + float32(t.Top*pointDIPs*p.zoom)
@@ -307,6 +314,10 @@ func (p *Pages) View(c *ui.Context) ui.Element {
 		}
 	}
 	p.layout()
+	if t := p.pending; t != nil && p.view.W > 0 && (!p.fitted || p.fit() == p.zoom) {
+		p.pending = nil
+		p.GoTo(*t)
+	}
 	if p.anchor != nil {
 		p.scroll.X, p.scroll.Y = max(0, p.anchor[0]), max(0, p.anchor[1])
 		p.anchor = nil
@@ -329,7 +340,12 @@ func (p *Pages) View(c *ui.Context) ui.Element {
 	width := max(p.view.W, widest+padX*2)
 
 	el := ui.ScrollBoth(c.Key("pages")).Fill().TrackScroll(&p.scroll).Background(t.Bed).Focusable().FocusRing(false)
-	if b := el.Bounds(); b.W != p.view.W || b.H != p.view.H || b.W == 0 {
+	// Bounds are empty in the first frame after the tab or the mode shows
+	// again: the pages keep the last view until the next frame measures it.
+	switch b := el.Bounds(); {
+	case b.W == 0:
+		c.Invalidate()
+	case b.W != p.view.W || b.H != p.view.H:
 		p.view = b
 		c.Invalidate()
 	}
@@ -371,9 +387,13 @@ func (p *Pages) View(c *ui.Context) ui.Element {
 
 	first, last := p.visible(s)
 	p.current = min(p.current, len(p.matches)-1)
-	p.request(first, last)
-	p.readTexts(first, last, nil)
-	p.dropTexts(first, last)
+	if p.view.W > 0 {
+		// Before the first layout the zoom and the view are unknown, so the
+		// pages wait for the next frame.
+		p.request(first, last)
+		p.readTexts(first, last, nil)
+		p.dropTexts(first, last)
+	}
 	if len(p.left) != len(p.sizes) {
 		p.left = make([]float32, len(p.sizes))
 	}
@@ -491,7 +511,7 @@ func (p *Pages) pageView(c *ui.Context, i int, s, width float32) {
 		Background(ui.RGB(255, 255, 255)).Radius(2)
 	theme.Sheet(page)
 	page.HandleInput(p.selectInput(i, s))
-	if x, y, ok := page.PointerPosition(); p.dragging || ok && p.overText(i, x, y, s) {
+	if x, y, ok := page.PointerPosition(); p.dragging || ok && !p.linkAt(i, x, y, s) && p.overText(i, x, y, s) {
 		page.Cursor(ui.CursorText)
 	}
 	page.Children(func() {

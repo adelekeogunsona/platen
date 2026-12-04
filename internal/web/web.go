@@ -126,6 +126,7 @@ func Handler() http.Handler {
 	files := http.FileServerFS(pages)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		h.Set("Content-Security-Policy", policy)
 		h.Set("X-Content-Type-Options", "nosniff")
 		// WebKit loads module scripts and fetches in CORS mode, and gives
 		// the pages of a custom scheme an opaque origin. Only Platen's

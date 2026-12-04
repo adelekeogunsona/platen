@@ -26,15 +26,31 @@ func themeCSS(t *theme.Tokens) string {
 		}
 		fmt.Fprintf(&b, "--color-%s: %s; ", kebab(f.Name), cssColor(v.Field(i).Interface().(ui.Color)))
 	}
-	fmt.Fprintf(&b, "--font-ui: %q, system-ui, sans-serif; ", t.UI)
-	fmt.Fprintf(&b, "--font-prose: %q, Georgia, serif; ", t.Prose)
-	fmt.Fprintf(&b, "--font-mono: %q, ui-monospace, monospace; ", t.Mono)
+	fmt.Fprintf(&b, "--font-ui: %s, system-ui, sans-serif; ", cssFamilies(t.UI))
+	fmt.Fprintf(&b, "--font-prose: %s, Georgia, serif; ", cssFamilies(t.Prose))
+	fmt.Fprintf(&b, "--font-mono: %s, ui-monospace, monospace; ", cssFamilies(t.Mono))
 	scheme := "light"
 	if t.Dark {
 		scheme = "dark"
 	}
 	b.WriteString("color-scheme: " + scheme)
 	return b.String()
+}
+
+// cssFamilies writes a comma list of font families for CSS, each quoted,
+// but for the generic emoji family.
+func cssFamilies(list string) string {
+	var out []string
+	for _, f := range strings.Split(list, ",") {
+		switch f = strings.TrimSpace(f); f {
+		case "":
+		case "emoji":
+			out = append(out, f)
+		default:
+			out = append(out, fmt.Sprintf("%q", f))
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // kebab turns SynKeyword into syn-keyword.

@@ -42,9 +42,9 @@ type textPage struct {
 }
 
 // Large shows a large file read-only in a list of its lines. A goroutine
-// indexes where every 1024th line starts, and the list reads the pages of
-// lines in view from the file, keeping the last few. Find searches the
-// file in Go.
+// indexes where every 1024th line starts. The pages of lines in view, and
+// one on each side, load on goroutines, and the list keeps the last few.
+// Find searches the file in Go.
 type Large struct {
 	doc      view.Doc
 	language string
@@ -58,9 +58,17 @@ type Large struct {
 	done    bool
 	err     error
 
-	pages map[int]*textPage
-	clock uint64
-	stop  chan struct{}
+	// pages and loading are the pages read and reading, which only the
+	// main thread touches. gen counts the reloads, so a page read before
+	// one is dropped.
+	pages   map[int]*textPage
+	loading map[int]bool
+	gen     int
+	clock   uint64
+	stop    chan struct{}
+	// held is the line count before a reload, which the list keeps while
+	// the index counts the lines again, so its place stays.
+	held int
 
 	zoom   float64
 	cursor int // the line clicked last
@@ -88,27 +96,57 @@ func OpenLarge(doc view.Doc, language string) (*Large, error) {
 	}
 	v := &Large{
 		doc: doc, language: language, f: f, size: info.Size(),
-		offsets: []int64{0}, pages: map[int]*textPage{}, stop: make(chan struct{}),
+		offsets: []int64{0}, pages: map[int]*textPage{}, loading: map[int]bool{}, stop: make(chan struct{}),
 		zoom: doc.Host.View().TextZoom, match: -1,
 	}
-	go v.index()
+	go v.index(f, v.stop)
 	return v, nil
+}
+
+// Reload opens the file again after it changed on disk, at the same place
+// in the list.
+func (v *Large) Reload(info files.FileInfo) {
+	f, err := os.Open(info.Path)
+	if err != nil {
+		v.doc.Host.Toast(err.Error())
+		return
+	}
+	stat, err := f.Stat()
+	if err != nil {
+		f.Close()
+		v.doc.Host.Toast(err.Error())
+		return
+	}
+	close(v.stop)
+	v.f.Close()
+	v.mu.Lock()
+	v.held = max(v.held, v.lines)
+	v.offsets, v.lines, v.done, v.err = []int64{0}, 0, false, nil
+	v.mu.Unlock()
+	v.doc.Info = info
+	v.f, v.size, v.stop = f, stat.Size(), make(chan struct{})
+	v.gen++
+	clear(v.pages)
+	clear(v.loading)
+	// The matches of the find bar come from the file as it was.
+	v.searched = ""
+	go v.index(f, v.stop)
 }
 
 // index counts the lines of the file and records an offset every
 // pageLines lines, showing the lines counted so far every 32 MB.
-func (v *Large) index() {
+func (v *Large) index(f *os.File, stop chan struct{}) {
 	buf := make([]byte, scanBlock)
 	lines, since := 0, int64(0)
 	var offsets []int64
 	var pos int64
 	for {
 		select {
-		case <-v.stop:
+		case <-stop:
 			return
 		default:
 		}
-		n, err := v.f.ReadAt(buf, pos)
+		n, err := f.ReadAt(buf, pos)
 		block := buf[:n]
 		for at := 0; ; {
 			i := bytes.IndexByte(block[at:], '\n')
@@ -127,12 +165,22 @@ func (v *Large) index() {
 		if end || since >= showEvery {
 			since = 0
 			total := lines
-			if end && pos > 0 && v.lastByte(pos) != '\n' {
+			if end && pos > 0 && lastByte(f, pos) != '\n' {
 				total++ // a last line with no line break
 			}
 			v.mu.Lock()
+			select {
+			case <-stop:
+				// A reload replaced the file this index reads.
+				v.mu.Unlock()
+				return
+			default:
+			}
 			v.offsets = append(v.offsets, offsets...)
 			v.lines, v.done = total, end
+			if end {
+				v.held = 0
+			}
 			if end && err != nil && !errors.Is(err, io.EOF) {
 				v.err = err
 			}
@@ -146,37 +194,64 @@ func (v *Large) index() {
 	}
 }
 
-func (v *Large) lastByte(size int64) byte {
+func lastByte(f *os.File, size int64) byte {
 	b := []byte{0}
-	if _, err := v.f.ReadAt(b, size-1); err != nil {
+	if _, err := f.ReadAt(b, size-1); err != nil {
 		return 0
 	}
 	return b[0]
 }
 
-// page returns the lines of page p, read from the file once the index
-// knows where the page ends.
+// page returns the lines of page p, or nil while they load. It loads page
+// p, and the pages on each side of it, once the index knows where they
+// end.
 func (v *Large) page(p int) *textPage {
 	v.clock++
-	if pg := v.pages[p]; pg != nil {
+	pg := v.pages[p]
+	if pg != nil {
 		pg.used = v.clock
-		return pg
+	}
+	for _, k := range []int{p, p + 1, p - 1} {
+		v.load(k)
+	}
+	return pg
+}
+
+// load reads page p on a goroutine, unless it is read, reading, or past
+// the lines indexed so far.
+func (v *Large) load(p int) {
+	if p < 0 || v.pages[p] != nil || v.loading[p] {
+		return
 	}
 	v.mu.Lock()
+	if p >= len(v.offsets) || p+1 >= len(v.offsets) && !v.done {
+		v.mu.Unlock()
+		return
+	}
 	start, end := v.offsets[p], v.size
 	if p+1 < len(v.offsets) {
 		end = v.offsets[p+1]
-	} else if !v.done {
-		v.mu.Unlock()
-		return nil
 	}
 	v.mu.Unlock()
+	v.loading[p] = true
+	f, gen := v.f, v.gen
+	go func() {
+		lines, err := readLines(io.NewSectionReader(f, start, end-start))
+		v.doc.Host.Window().Update(func() {
+			if gen != v.gen {
+				return
+			}
+			delete(v.loading, p)
+			if err != nil {
+				return
+			}
+			v.keep(p, &textPage{lines: lines, used: v.clock})
+		})
+	}()
+}
 
-	lines, err := readLines(io.NewSectionReader(v.f, start, end-start))
-	if err != nil {
-		return nil
-	}
-	pg := &textPage{lines: lines, used: v.clock}
+// keep stores a page read, letting the page used longest ago go.
+func (v *Large) keep(p int, pg *textPage) {
 	if len(v.pages) >= maxPages {
 		oldest, used := -1, ^uint64(0)
 		for k, kept := range v.pages {
@@ -187,7 +262,6 @@ func (v *Large) page(p int) *textPage {
 		delete(v.pages, oldest)
 	}
 	v.pages[p] = pg
-	return pg
 }
 
 // readLines reads the lines of r, each cut to maxLineBytes, so a line of
@@ -328,7 +402,7 @@ func (v *Large) step(dir int) {
 func (v *Large) Content(c *ui.Context) {
 	t := theme.T()
 	v.mu.Lock()
-	lines := v.lines
+	lines := max(v.lines, v.held)
 	v.mu.Unlock()
 	wrap := v.doc.Host.View().WrapText
 	size := float32(theme.TextBase * v.zoom)

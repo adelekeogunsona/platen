@@ -225,8 +225,24 @@ func (a *App) themeMenu(c *ui.Context) {
 
 func (a *App) clearRecent() {
 	if err := a.prefs.ClearRecent(); err == nil {
+		a.recentRun++
 		a.state.Recent = nil
 	}
+}
+
+// refreshRecent lists the recent files that still exist, checking them on
+// a goroutine.
+func (a *App) refreshRecent() {
+	a.recentRun++
+	run := a.recentRun
+	go func() {
+		recent := a.prefs.Recent()
+		a.win.Update(func() {
+			if run == a.recentRun {
+				a.state.Recent = recent
+			}
+		})
+	}()
 }
 
 // emptyState is the window with no tabs.

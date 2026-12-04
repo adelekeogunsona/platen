@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"platen/internal/desktop"
 	"platen/internal/files"
 	"platen/internal/ui/icons"
 	"platen/internal/ui/kit"
@@ -35,10 +36,21 @@ func fileIcon(name string, kind files.Kind) icons.Name {
 }
 
 // tabStrip is the title bar, which holds the tabs. Its empty part drags the
-// window.
+// window, and a right click on it opens the window's menu.
 func (a *App) tabStrip(c *ui.Context) {
 	t := a.tokens
-	ui.Row(c).Height(40).Shrink(0).AlignItems(ui.End).Background(t.Bed).PaddingStart(8).Children(func() {
+	bar := ui.Row(c.Key("titlebar")).Height(40).Shrink(0).AlignItems(ui.End).Background(t.Bed).PaddingStart(8)
+	m := ui.ContextMenuBase(c, bar, &a.barMenuOpen)
+	// On Wayland the window manager keeps a window above others only from
+	// its own menu, which a right click opens in place of Platen's.
+	if a.barMenuOpen && desktop.ShowWindowMenu() {
+		a.barMenuOpen = false
+	}
+	m.Popup(func(panel ui.Element) {
+		kit.MenuPanel(panel)
+		a.windowMenu(c, m)
+	})
+	bar.Children(func() {
 		strip := ui.Scroll(c.Key("tabs")).Row().AlignItems(ui.End).Gap(2).MinWidth(0).Shrink(1).
 			ScrollbarAxes(true, false).Scrollbars(false)
 		strip.Children(func() {
@@ -172,6 +184,30 @@ func (a *App) windowControls(c *ui.Context) {
 			a.win.Close()
 		}
 	})
+}
+
+// windowMenu is the menu of the title bar: keep the window above others,
+// minimize, maximize, and close it.
+func (a *App) windowMenu(c *ui.Context, m ui.MenuParts) {
+	above := a.win.IsAlwaysOnTop()
+	if kit.MenuItem(c, m, kit.Item{Icon: icons.Pin, Label: "Always on top", Checked: above}) {
+		a.win.SetAlwaysOnTop(!above)
+	}
+	kit.MenuSeparator(c)
+	if kit.MenuItem(c, m, kit.Item{Icon: icons.Minus, Label: "Minimize"}) {
+		a.win.Minimize()
+	}
+	label := "Maximize"
+	if a.win.IsMaximized() {
+		label = "Restore"
+	}
+	if kit.MenuItem(c, m, kit.Item{Icon: icons.Square, Label: label}) {
+		a.win.ToggleMaximize()
+	}
+	kit.MenuSeparator(c)
+	if kit.MenuItem(c, m, kit.Item{Icon: icons.X, Label: "Close window"}) {
+		a.win.Close()
+	}
 }
 
 func (a *App) recentMenu(c *ui.Context) {

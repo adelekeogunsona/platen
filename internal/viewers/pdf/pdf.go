@@ -22,6 +22,9 @@ type Viewer struct {
 	pages *Pages
 	rail  bool
 
+	// railScroll keeps the outline's scroll while the tab is away.
+	railScroll ui.ScrollState
+
 	pageInput string
 	editing   bool
 	shownPage int
@@ -116,7 +119,7 @@ func (v *Viewer) Content(c *ui.Context) {
 	p := v.pages
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(t.Bed).Children(func() {
 		if v.rail && len(p.Outline) > 0 {
-			outlineRail(c, p)
+			outlineRail(c, p, &v.railScroll)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			p.View(c)
@@ -128,7 +131,7 @@ func (v *Viewer) Content(c *ui.Context) {
 }
 
 // outlineRail lists the outline, the heading of the page in view marked.
-func outlineRail(c *ui.Context, p *Pages) {
+func outlineRail(c *ui.Context, p *Pages, scroll *ui.ScrollState) {
 	t := theme.T()
 	current := -1
 	for i, e := range p.Outline {
@@ -136,7 +139,7 @@ func outlineRail(c *ui.Context, p *Pages) {
 			current = i
 		}
 	}
-	rail := ui.Scroll(c.Key("rail")).Width(232).Shrink(0).Background(t.Paper).Padding(8).Gap(2).
+	rail := ui.Scroll(c.Key("rail")).TrackScroll(scroll).Width(232).Shrink(0).Background(t.Paper).Padding(8).Gap(2).
 		Border(1, t.LineSoft).BorderWidth(0, 1, 0, 0).Label("Outline")
 	rail.Children(func() {
 		for i, e := range p.Outline {
@@ -221,17 +224,17 @@ func (v *Viewer) Zoom(step int) { v.pages.SetZoom(step) }
 // PrintJob prints the file as it is.
 func (v *Viewer) PrintJob() *view.PrintJob { return &view.PrintJob{PDF: v.doc.Info.Path} }
 
-// Reload opens the file again after it changed on disk, at the same page.
+// Reload opens the file again after it changed on disk, at the same zoom
+// and scroll.
 func (v *Viewer) Reload(info files.FileInfo) {
-	page := v.pages.Page()
 	old := v.pages
 	v.doc.Info = info
 	if err := v.open(info.Path); err != nil {
 		v.doc.Host.Toast(err.Error())
 		return
 	}
+	v.pages.Follow(old)
 	old.Close()
-	v.pages.GoTo(Target{Page: min(page, v.pages.Count()-1)})
 }
 
 func (v *Viewer) Close() { v.pages.Close() }

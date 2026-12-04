@@ -4,7 +4,7 @@ const names = [
   "Check", "ChevronDown", "ChevronUp", "ChevronLeft", "ChevronRight", "CircleAlert", "Code", "Columns2", "Copy",
   "Ellipsis", "ExternalLink", "Eye", "File", "FileCode", "FilePlus", "FileText", "FolderOpen", "FolderSearch",
   "Image", "Info", "ListTree", "LoaderCircle", "LocateFixed", "Lock", "Minus", "Monitor", "Moon", "PanelLeft",
-  "PanelRight", "Pencil", "Play", "Plus", "Presentation", "Printer", "RotateCcw", "RotateCw", "Save", "SaveAll",
+  "PanelRight", "Pencil", "Pin", "Play", "Plus", "Presentation", "Printer", "RotateCcw", "RotateCw", "Save", "SaveAll",
   "Scan", "Search", "SlidersHorizontal", "Square", "Sun", "TextWrap", "Trash2", "TriangleAlert", "X",
   "ZoomIn", "ZoomOut",
 ];

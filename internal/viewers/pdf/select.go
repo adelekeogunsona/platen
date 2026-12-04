@@ -148,6 +148,10 @@ func (p *Pages) selectInput(i int, s float32) func(ev ui.InputEvent) bool {
 	return func(ev ui.InputEvent) bool {
 		switch {
 		case ev.Kind == ui.InputPointerDown && ev.Button == 0:
+			if p.linkAt(i, ev.X, ev.Y, s) {
+				// The link's button takes the press.
+				return false
+			}
 			p.wantFocus = true
 			if ev.Clicks == 2 && p.OnDoubleClick != nil {
 				p.OnDoubleClick(i, float64(ev.X/s), float64(ev.Y/s))
@@ -183,6 +187,18 @@ func (p *Pages) selectInput(i int, s float32) func(ev ui.InputEvent) bool {
 		}
 		return false
 	}
+}
+
+// linkAt reports whether the point (x, y) of page i, in DIPs from its top
+// left, is on a link.
+func (p *Pages) linkAt(i int, x, y, s float32) bool {
+	for _, l := range p.links[i] {
+		lx, ly := float32(l.X)*s, float32(l.Y)*s
+		if x >= lx && x < lx+float32(l.W)*s && y >= ly && y < ly+float32(l.H)*s {
+			return true
+		}
+	}
+	return false
 }
 
 // overText reports whether the point (x, y) of page i, in DIPs from its

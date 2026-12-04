@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -96,12 +97,23 @@ func (a *App) load(t *Tab) bool {
 		return true
 	}
 	info, err := a.files.Open(t.path)
-	if err != nil {
+	if err := a.watchFailed(err); err != nil {
 		t.err = err.Error()
 		return false
 	}
 	t.info, t.err = info, ""
 	return true
+}
+
+// watchFailed shows a toast when err is a *files.WatchError, and returns
+// any other error.
+func (a *App) watchFailed(err error) error {
+	var watchErr *files.WatchError
+	if errors.As(err, &watchErr) {
+		a.Toast(watchErr.Error())
+		return nil
+	}
+	return err
 }
 
 // OpenPaths opens each file in a tab, or selects its tab when it is open.
@@ -124,14 +136,12 @@ func (a *App) OpenPaths(paths []string) {
 			a.tabs = append(a.tabs, t)
 		}
 		last = t
-		recent, err := a.prefs.AddRecent(path)
-		if err != nil {
+		if err := a.prefs.AddRecent(path); err != nil {
 			log.Printf("platen: recent files: %v", err)
-		} else {
-			a.state.Recent = recent
 		}
 	}
 	if last != nil {
+		a.refreshRecent()
 		a.activate(last)
 	}
 }
@@ -333,7 +343,7 @@ func (a *App) saveAs(t *Tab, done func(bool)) {
 				return
 			}
 			info, err := a.files.SaveAs(t.path, target, text)
-			if err != nil {
+			if err := a.watchFailed(err); err != nil {
 				a.saveFailed(t, err)
 				done(false)
 				return
@@ -345,10 +355,17 @@ func (a *App) saveAs(t *Tab, done func(bool)) {
 }
 
 func (a *App) savedAs(t *Tab, info files.FileInfo) {
+	// The tab of the file that the save overwrote closes, and the saved tab
+	// takes its place when it was the active one.
 	a.tabs = slices.DeleteFunc(a.tabs, func(o *Tab) bool {
 		dup := o != t && !o.untitled && o.path == info.Path
-		if dup && o.viewer != nil {
-			o.viewer.Close()
+		if dup {
+			if o.viewer != nil {
+				o.viewer.Close()
+			}
+			if a.active == o {
+				a.active = t
+			}
 		}
 		return dup
 	})
@@ -360,8 +377,8 @@ func (a *App) savedAs(t *Tab, info files.FileInfo) {
 	} else if e := t.editor(); e != nil {
 		e.Saved(info)
 	}
-	if recent, err := a.prefs.AddRecent(info.Path); err == nil {
-		a.state.Recent = recent
+	if err := a.prefs.AddRecent(info.Path); err == nil {
+		a.refreshRecent()
 	}
 	a.win.Invalidate()
 }

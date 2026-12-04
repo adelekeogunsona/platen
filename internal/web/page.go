@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -73,7 +74,7 @@ func Open(win *mygo.Window, name string, background ui.Color) (*Page, error) {
 	pg.OnDidFinishLoad(func() {
 		once.Do(func() {
 			go func() {
-				if _, err := pg.Eval(`return import("/` + name + `.js").then(() => true)`); err != nil {
+				if _, err := p.eval(`return import("/` + name + `.js").then(() => true)`); err != nil {
 					p.err = err
 				}
 				close(p.loaded)
@@ -153,15 +154,36 @@ func (p *Page) Call(code string) (any, error) {
 	select {
 	case <-p.loaded:
 	case <-p.closed:
-		return nil, errors.New("the page closed")
+		return nil, errClosed
 	}
 	if p.err != nil {
 		return nil, p.err
 	}
-	if p.view.IsDestroyed() {
-		return nil, errors.New("the page closed")
+	return p.eval(code)
+}
+
+var errClosed = errors.New("the page closed")
+
+// eval runs code in the page, and gives up when the page closes first.
+func (p *Page) eval(code string) (any, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-p.closed:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	select {
+	case <-p.closed:
+		return nil, errClosed
+	default:
 	}
-	return p.view.Page().Eval(code)
+	if p.view.IsDestroyed() {
+		return nil, errClosed
+	}
+	return p.view.Page().EvalContext(ctx, code)
 }
 
 // Invoke calls the function name of window.platen with args, encoded as

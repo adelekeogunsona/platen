@@ -45,7 +45,7 @@ type Viewer struct {
 	shown  string
 	copied map[int]time.Time
 	words  int
-	// counted is the buffer version words counts.
+	// counted is the buffer version words counts, plus 1.
 	counted uint64
 	// prose is the text the rendered preview drew last, and its inline
 	// HTML written as Markdown.
@@ -54,6 +54,9 @@ type Viewer struct {
 	// opened and closed are the <details> opened and closed by a click,
 	// by their keys.
 	opened, closed map[string]bool
+	// previewScroll and sideScroll keep the scroll of the rendered preview
+	// and of the side preview while their tab or mode is away.
+	previewScroll, sideScroll ui.ScrollState
 }
 
 // Open reads a Markdown file, and shows a large one in the line list.
@@ -75,7 +78,7 @@ func Open(doc view.Doc) (view.Viewer, error) {
 		case ui.InputPointerDown, ui.InputKeyDown, ui.InputText:
 			v.live.placed = true
 		}
-		return false
+		return isPaste(ev) && v.pasteImage()
 	}
 	return v, nil
 }
@@ -184,8 +187,8 @@ func (v *Viewer) followLink(offset int) {
 // wordCount counts the words once the text changes, and lets the images
 // of blocks of HTML go whose URLs are missing from the text.
 func (v *Viewer) wordCount() int {
-	if ver := v.ed.St.Buffer.Version(); ver != v.counted || v.counted == 0 {
-		v.counted = ver
+	if ver := v.ed.St.Buffer.Version(); ver+1 != v.counted {
+		v.counted = ver + 1
 		text := v.ed.St.Buffer.String()
 		v.words = len(strings.Fields(text))
 		v.htmlImages.prune(text)
@@ -232,7 +235,7 @@ func (v *Viewer) Dirty() bool  { return v.ed.Dirty() }
 func (v *Viewer) Text() []byte { return v.ed.Text() }
 
 func (v *Viewer) Saved(info files.FileInfo) {
-	v.doc.Info = info
+	v.doc.Info, v.doc.Untitled = info, false
 	v.ed.Saved(info)
 	v.md.LoadImage = nil
 	v.htmlImages.reset()

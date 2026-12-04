@@ -7,9 +7,15 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
 )
+
+// WithEmoji follows family with fontconfig's emoji family, so emoji that
+// family lacks draw from the system's color emoji font. Later in the list,
+// fontconfig would pick a font of plain glyphs for them first.
+func WithEmoji(family string) string { return family + ", emoji" }
 
 // Font families of the interface, of prose and of code.
 const (
@@ -233,11 +239,15 @@ func RegisterFonts() {
 	})
 }
 
-var current = Resolve("paper", false)
+// current holds the tokens of the window's appearance. Print jobs read it
+// on goroutines of their own while the shell sets it on the main thread.
+var current atomic.Pointer[Tokens]
 
-// T returns the tokens of the window's appearance.
-func T() *Tokens { return current }
+func init() { current.Store(Resolve("paper", false)) }
+
+// T returns the tokens of the window's appearance. Treat them as read-only.
+func T() *Tokens { return current.Load() }
 
 // Use sets the tokens T returns. The shell calls it as the appearance
-// changes.
-func Use(t *Tokens) { current = t }
+// changes, with tokens that nothing changes afterwards.
+func Use(t *Tokens) { current.Store(t) }

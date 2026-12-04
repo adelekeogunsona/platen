@@ -65,12 +65,15 @@ type Viewer struct {
 	edited time.Time
 
 	checks   uint64 // the buffer version the last checks ran on
+	linted   bool   // set once the checks ran
 	checking bool
 	lints    []problem
 	editedAt time.Time
+	// problems counts the problems the editor marks.
+	problems int
 
 	words   int
-	counted uint64
+	counted uint64 // the buffer version words counts, plus 1
 
 	outlineOpen bool
 	preview     *Preview
@@ -303,6 +306,7 @@ func (v *Viewer) includeLine(path string) int {
 
 func (v *Viewer) showProblems() {
 	all := append(append([]problem(nil), v.lints...), v.compileProblems()...)
+	v.problems = len(all)
 	v.ed.St.SetDiagnostics(v.checks, all)
 }
 
@@ -310,13 +314,13 @@ func (v *Viewer) showProblems() {
 func (v *Viewer) check(c *ui.Context) {
 	buf := v.ed.St.Buffer
 	ver := buf.Version()
-	if ver == v.checks || v.checking {
+	if v.linted && ver == v.checks || v.checking {
 		return
 	}
 	if v.editedAt.IsZero() {
 		v.editedAt = c.Now()
 	}
-	if wait := recheck - c.Now().Sub(v.editedAt); wait > 0 && v.checks != 0 {
+	if wait := recheck - c.Now().Sub(v.editedAt); wait > 0 && v.linted {
 		c.After(wait)
 		return
 	}
@@ -327,7 +331,7 @@ func (v *Viewer) check(c *ui.Context) {
 		lints := lint(src, proj, dir)
 		v.doc.Host.Window().Update(func() {
 			v.checking = false
-			v.proj, v.lints, v.checks = proj, lints, ver
+			v.proj, v.lints, v.checks, v.linted = proj, lints, ver, true
 			v.showProblems()
 		})
 	}()
@@ -518,7 +522,7 @@ func (v *Viewer) Status() view.Status {
 	}
 	if source {
 		s.Start = append(s.Start, v.ed.Format.Labels()[0])
-		n := len(v.lints) + len(v.compileProblems())
+		n := v.problems
 		problems := "No problems"
 		switch {
 		case n == 1:
@@ -531,8 +535,8 @@ func (v *Viewer) Status() view.Status {
 		}
 		s.End = append(append([]string{problems}, v.ed.CursorStatus()...), v.ed.MatchStatus())
 	}
-	if ver := v.ed.St.Buffer.Version(); ver != v.counted || v.counted == 0 {
-		v.counted, v.words = ver, countWords(v.ed.St.Buffer.String())
+	if ver := v.ed.St.Buffer.Version(); ver+1 != v.counted {
+		v.counted, v.words = ver+1, countWords(v.ed.St.Buffer.String())
 	}
 	words := view.GroupDigits(v.words) + " words"
 	if v.words == 1 {
@@ -550,7 +554,7 @@ func (v *Viewer) Saved(info files.FileInfo) {
 	v.ed.Saved(info)
 	if v.doc.Untitled {
 		v.doc.Untitled = false
-		v.doc.Host.TeX().Close(v.key)
+		v.closeBuilds()
 		v.key, v.build.compiled = info.Path, 0
 	}
 }
@@ -591,7 +595,9 @@ func (v *Viewer) PrintJob() *view.PrintJob {
 	}
 	job := &view.PrintJob{}
 	p := v.doc.Host.View()
-	req := tex.CompileRequest{Key: v.key, Path: v.doc.Info.Path, Text: v.ed.St.Buffer.String(), Engine: p.TeXEngine, Folder: p.TeXFolder}
+	// Print compiles in a build folder of its own, so the compiles of the
+	// editor and of print never cancel each other.
+	req := tex.CompileRequest{Key: v.printKey(), Path: v.doc.Info.Path, Text: v.ed.St.Buffer.String(), Engine: p.TeXEngine, Folder: p.TeXFolder}
 	if v.doc.Untitled {
 		req.Path = ""
 	}
@@ -606,6 +612,9 @@ func (v *Viewer) PrintJob() *view.PrintJob {
 		if err != nil {
 			return err
 		}
+		if res.Canceled {
+			return fmt.Errorf("A later print of this document replaced this one.")
+		}
 		if res.PDF == "" {
 			return fmt.Errorf("TeX wrote no PDF. The problems show in the source.")
 		}
@@ -615,11 +624,19 @@ func (v *Viewer) PrintJob() *view.PrintJob {
 	return job
 }
 
+func (v *Viewer) printKey() string { return "print:" + v.key }
+
 func (v *Viewer) Close() {
 	v.build.run++
 	if v.pages != nil {
 		v.pages.Close()
 	}
 	v.preview.close()
+	v.closeBuilds()
+}
+
+// closeBuilds deletes the build folders of the editor and of print.
+func (v *Viewer) closeBuilds() {
 	v.doc.Host.TeX().Close(v.key)
+	v.doc.Host.TeX().Close(v.printKey())
 }

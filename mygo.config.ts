@@ -3,7 +3,7 @@ import { defineConfig } from "mygo-cli";
 export default defineConfig({
   name: "Platen",
   identifier: "dev.platen.app",
-  version: "0.1.0",
+  version: "0.2.0",
   copyright: "© 2026 Adeleke",
   license: "MIT",
   buildCommand: "bun run build:web",

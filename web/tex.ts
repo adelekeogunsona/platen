@@ -1,5 +1,6 @@
 import { endPrint, expose, guard, preparePrint, send } from "./lib/bridge";
 import { fileLanguage, loadLanguages } from "./lib/html";
+import { decodePath } from "./lib/files";
 import { parseBib } from "./tex/bibtex";
 import { emptyProject, type Project } from "./tex/project";
 import { renderTeX } from "./tex/render";
@@ -77,7 +78,7 @@ article.addEventListener("click", (event) => {
   const href = target.closest("a")?.getAttribute("href");
   if (href?.startsWith("#")) {
     event.preventDefault();
-    article.querySelector(`[id="${CSS.escape(decodeURIComponent(href.slice(1)))}"]`)?.scrollIntoView({ behavior: "smooth" });
+    article.querySelector(`[id="${CSS.escape(decodePath(href.slice(1)))}"]`)?.scrollIntoView({ behavior: "smooth" });
   }
 });
 

@@ -26,5 +26,14 @@ export function linkTarget(href: string, ctx: RenderContext): string {
   if (/^https?:\/\//i.test(href) || href.startsWith("#")) return href;
   if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return "";
   const [path, hash] = href.split("#", 2);
-  return path ? resolvePath(ctx.dir, decodeURIComponent(path)) + (hash ? `#${hash}` : "") : `#${hash ?? ""}`;
+  return path ? resolvePath(ctx.dir, decodePath(path)) + (hash ? `#${hash}` : "") : `#${hash ?? ""}`;
+}
+
+/** Decodes the percent escapes of a path or fragment, and keeps text with a stray "%" as written. */
+export function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }

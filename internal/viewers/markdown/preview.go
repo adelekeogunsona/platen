@@ -166,7 +166,11 @@ func (v *Viewer) preview(c *ui.Context, key string) ui.Element {
 	t := theme.T()
 	text := v.proseText(v.ed.St.Buffer.String())
 	o := v.options(v.ed.Scale())
-	return ui.Scroll(c.Key(key)).Fill().Background(t.Paper).Children(func() {
+	scroll := &v.previewScroll
+	if key == "side" {
+		scroll = &v.sideScroll
+	}
+	return ui.Scroll(c.Key(key)).TrackScroll(scroll).Fill().Background(t.Paper).Children(func() {
 		ui.Row(c).Justify(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).MaxWidth(theme.ContainerProse+48).Padding(40, 24, 64, 24).
 				Children(func() { md.View(c, text, o) })

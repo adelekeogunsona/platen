@@ -16,6 +16,10 @@ let viewer: PptxViewer | null = null;
 let slide = 0;
 let scale = 1;
 let fitted = true;
+/** Counts the calls of open, so an open that a later one overtook stops. */
+let opens = 0;
+/** Settles when the running open ends. */
+let opening: Promise<void> = Promise.resolve();
 const thumbs: HTMLButtonElement[] = [];
 
 guard();
@@ -96,30 +100,17 @@ window.addEventListener("keydown", (event) => {
 
 expose({
   async open(url: string) {
+    const run = ++opens;
+    const previous = opening;
+    let finish = () => {};
+    opening = new Promise((resolve) => (finish = resolve));
+    // One open runs at a time, as every viewer draws into the same host.
+    await previous;
     try {
-      viewer?.destroy();
-      viewer = null;
-      rail.replaceChildren();
-      thumbs.length = 0;
-      slide = 0;
-      const created = new PptxViewer(host, {
-        fitMode: "none",
-        zipLimits: RECOMMENDED_ZIP_LIMITS,
-        externalMedia: "block",
-        pdfjs: false,
-        lazyMedia: true,
-        lazySlides: true,
-        onSlideChange: (index) => select(index),
-        onSlideRendered: (_, el) => sanitizeTree(el),
-      });
-      await created.open(await fetchBytes(url), { renderMode: "slide" });
-      viewer = created;
-      buildRail(created);
-      send({ kind: "ready" });
-      refit();
-      report();
-    } catch {
-      send({ kind: "failed", message: "Platen could not read this presentation." });
+      if (run !== opens) return;
+      await show(url, run);
+    } finally {
+      finish();
     }
   },
   zoom(next: number) {
@@ -142,6 +133,38 @@ expose({
   },
   endPrint,
 });
+
+/** Shows the presentation at url, unless open run is overtaken first. */
+async function show(url: string, run: number): Promise<void> {
+  let created: PptxViewer | null = null;
+  try {
+    viewer?.destroy();
+    viewer = null;
+    rail.replaceChildren();
+    thumbs.length = 0;
+    slide = 0;
+    created = new PptxViewer(host, {
+      fitMode: "none",
+      zipLimits: RECOMMENDED_ZIP_LIMITS,
+      externalMedia: "block",
+      pdfjs: false,
+      lazyMedia: true,
+      lazySlides: true,
+      onSlideChange: (index) => select(index),
+      onSlideRendered: (_, el) => sanitizeTree(el),
+    });
+    await created.open(await fetchBytes(url), { renderMode: "slide" });
+    if (run !== opens) return created.destroy();
+    viewer = created;
+    buildRail(created);
+    send({ kind: "ready" });
+    refit();
+    report();
+  } catch {
+    created?.destroy();
+    if (run === opens) send({ kind: "failed", message: "Platen could not read this presentation." });
+  }
+}
 
 /** Every slide on its own sheet. */
 async function printSlides(root: HTMLElement): Promise<void> {

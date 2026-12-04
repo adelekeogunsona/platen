@@ -495,7 +495,9 @@ func (a *App) printSettings(c *ui.Context, s *printState, isPDF, toPrinter, inva
 		col.Width(300).BorderWidth(0, 0, 0, 1)
 	}
 	col.Children(func() {
-		ui.Column(c).AlignItems(ui.Stretch).Gap(16).Padding(20).Children(func() {
+		// The settings rest while a print runs, so its PDF stays the one
+		// that prints.
+		ui.Column(c).AlignItems(ui.Stretch).Gap(16).Padding(20).Disabled(s.busy).Children(func() {
 			printField(c, "Destination", func() {
 				dest := []kit.Option{{Value: "", Label: "Save as PDF"}}
 				for _, p := range s.printers {

@@ -44,12 +44,15 @@ type App struct {
 	prefsData prefsData
 	dropping  bool
 
-	recentOpen, appMenuOpen, themeOpen bool
-	printing                           *printState
-	tex                                *tex.Tex
+	recentOpen, appMenuOpen, themeOpen, barMenuOpen bool
+	printing                                        *printState
+	tex                                             *tex.Tex
 
 	ready   bool
 	closing bool
+	// recentRun counts the checks of the recent files, so an older check
+	// never replaces a later list.
+	recentRun int
 }
 
 // New returns the app for the files Platen was started with.
@@ -87,14 +90,14 @@ func (a *App) Start() {
 		StateKey:        "main",
 		Content:         ui.View(a.view),
 	})
+	a.win.OnShow(func() { desktop.WatchWindowMenu(a.win) })
 	a.win.OnClose(func(e *mygo.CloseEvent) {
-		if a.closing {
-			return
-		}
-		if a.anyDirty() {
+		if !a.closing && a.anyDirty() {
 			e.PreventDefault()
 			a.closeWindow()
+			return
 		}
+		a.endPrint()
 	})
 	mygo.App.OnSecondInstance(func(args []string, wd string) {
 		if a.win.IsMinimized() {
@@ -105,6 +108,7 @@ func (a *App) Start() {
 			a.OpenPaths(paths)
 		}
 	})
+	a.refreshRecent()
 	a.OpenPaths(a.desk.LaunchPaths())
 }
 
@@ -124,6 +128,7 @@ func (a *App) applyTokens() {
 	if f := a.state.View.FontMono; f != "" {
 		t.Mono = f
 	}
+	t.UI, t.Prose, t.Mono = theme.WithEmoji(t.UI), theme.WithEmoji(t.Prose), theme.WithEmoji(t.Mono)
 	a.tokens = t
 	theme.Use(t)
 }

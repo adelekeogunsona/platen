@@ -67,10 +67,10 @@ func (v *Viewer) applyLive(c *ui.Context) {
 	if key == l.key {
 		return
 	}
-	if l.doc == nil {
-		l.doc = parser.Parse("")
-	}
-	if key.version != l.key.version || l.key.version == 0 {
+	switch {
+	case l.doc == nil:
+		l.doc = parser.Parse(buf.String())
+	case key.version != l.key.version:
 		l.doc.Set(buf.String())
 	}
 	l.key = key

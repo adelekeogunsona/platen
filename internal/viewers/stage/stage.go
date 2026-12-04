@@ -91,8 +91,13 @@ func (z *Zoom) View(c *ui.Context, w, h float32, picture func(w, h float32)) ui.
 	s := float32(z.scale)
 	el := ui.ScrollBoth(c.Key("stage")).Fill().TrackScroll(&z.scroll).Background(t.Paper)
 	// The stage centers and fits the picture in the size the last frame
-	// gave it, so a new size needs another frame.
-	if b := el.Bounds(); b.W != z.view.W || b.H != z.view.H || b.W == 0 {
+	// gave it, so a new size needs another frame. Bounds are empty in the
+	// first frame after the tab or the mode shows again, when the stage
+	// keeps its last size.
+	switch b := el.Bounds(); {
+	case b.W == 0:
+		c.Invalidate()
+	case b.W != z.view.W || b.H != z.view.H:
 		z.view = b
 		c.Invalidate()
 	}

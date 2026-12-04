@@ -162,10 +162,17 @@ type document struct {
 	sizes [][2]float64
 }
 
+// popplerMu serializes every call into Poppler and Cairo. Poppler keeps
+// state shared by all documents, such as its fontconfig cache, that is
+// unsafe to use from two threads at once.
+var popplerMu sync.Mutex
+
 func openDocument(path string) (*document, error) {
 	if err := loadPoppler(); err != nil {
 		return nil, err
 	}
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -191,6 +198,8 @@ func openDocument(path string) (*document, error) {
 
 // render draws page i at scale pixels per point on white, as RGBA.
 func (d *document) render(i int, scale float64) *image.RGBA {
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	w := max(1, int(d.sizes[i][0]*scale+0.5))
 	h := max(1, int(d.sizes[i][1]*scale+0.5))
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -266,6 +275,8 @@ type Entry struct {
 
 // outline flattens the document's outline in reading order.
 func (d *document) outline() []Entry {
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	var out []Entry
 	var walk func(iter unsafe.Pointer, depth int)
 	walk = func(iter unsafe.Pointer, depth int) {
@@ -299,6 +310,8 @@ type Link struct {
 }
 
 func (d *document) links(i int) []Link {
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	page := poppler.documentGetPage(d.handle, int32(i))
 	defer poppler.objectUnref(page)
 	list := poppler.pageGetLinkMapping(page)
@@ -325,6 +338,8 @@ type Match struct {
 }
 
 func (d *document) find(i int, text string) []Match {
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	page := poppler.documentGetPage(d.handle, int32(i))
 	defer poppler.objectUnref(page)
 	list := poppler.pageFindText(page, text)
@@ -349,6 +364,8 @@ type pageText struct {
 }
 
 func (d *document) text(i int) *pageText {
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	page := poppler.documentGetPage(d.handle, int32(i))
 	defer poppler.objectUnref(page)
 	out := &pageText{}
@@ -378,6 +395,8 @@ func abs(f float64) float64 {
 }
 
 func (d *document) close() {
+	popplerMu.Lock()
+	defer popplerMu.Unlock()
 	if d.handle != nil {
 		poppler.objectUnref(d.handle)
 		d.handle = nil

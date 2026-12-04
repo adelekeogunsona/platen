@@ -177,18 +177,30 @@ func read() *Prefs {
 	return p
 }
 
-// Get returns the theme, view preferences, and the recent files that still exist.
+// Get returns the theme, the view preferences, and the recent files as
+// stored. Recent checks which recent files still exist.
 func (p *Prefs) Get() State {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return State{Theme: p.state.Theme, Recent: p.existingRecentLocked(), View: p.state.View, OpenFolder: p.state.OpenFolder}
+	recent := slices.Clone(p.state.Recent)
+	s := State{Theme: p.state.Theme, View: p.state.View, OpenFolder: p.state.OpenFolder}
+	p.mu.Unlock()
+	s.Recent = withDirs(recent)
+	return s
 }
 
-func (p *Prefs) existingRecentLocked() []RecentFile {
-	recent := slices.DeleteFunc(slices.Clone(p.state.Recent), func(r RecentFile) bool {
+// Recent returns the recent files that still exist. It reads the disk, so
+// call it off the main thread.
+func (p *Prefs) Recent() []RecentFile {
+	p.mu.Lock()
+	recent := slices.Clone(p.state.Recent)
+	p.mu.Unlock()
+	return withDirs(slices.DeleteFunc(recent, func(r RecentFile) bool {
 		info, err := os.Stat(r.Path)
 		return err != nil || info.IsDir()
-	})
+	}))
+}
+
+func withDirs(recent []RecentFile) []RecentFile {
 	for i := range recent {
 		recent[i].Dir = files.DisplayDir(filepath.Dir(recent[i].Path))
 	}
@@ -220,19 +232,16 @@ func (p *Prefs) Reset() error {
 	})
 }
 
-// AddRecent puts path first in the recent files and returns the current list.
-func (p *Prefs) AddRecent(path string) ([]RecentFile, error) {
+// AddRecent puts path first in the recent files.
+func (p *Prefs) AddRecent(path string) error {
 	if err := mygo.App.AddRecentDocument(path); err != nil {
 		log.Printf("platen: add recent document: %v", err)
 	}
-	var recent []RecentFile
-	err := p.update(func(s *State) {
+	return p.update(func(s *State) {
 		s.Recent = slices.DeleteFunc(s.Recent, func(r RecentFile) bool { return r.Path == path })
 		s.Recent = slices.Insert(s.Recent, 0, RecentFile{Path: path, OpenedAt: time.Now().UnixMilli()})
 		s.Recent = s.Recent[:min(len(s.Recent), maxRecent)]
-		recent = p.existingRecentLocked()
 	})
-	return recent, err
 }
 
 // SetOpenFolder stores the folder the open dialog shows first.

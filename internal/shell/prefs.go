@@ -119,7 +119,9 @@ func (a *App) resetPrefs() {
 	if err := a.prefs.Reset(); err != nil {
 		log.Printf("platen: reset preferences: %v", err)
 	}
+	recent := a.state.Recent
 	a.state = a.prefs.Get()
+	a.state.Recent = recent
 	a.prefsData.texFolder = ""
 	a.refreshTeX()
 	a.win.Invalidate()

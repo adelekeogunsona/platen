@@ -60,10 +60,10 @@ Platen targets Linux. Download a package from the [releases page](https://github
 
 | Package | Command |
 | --- | --- |
-| Debian and Ubuntu | `sudo apt install ./platen_0.1.0_amd64.deb` |
-| Fedora | `sudo dnf install ./platen-0.1.0-1.x86_64.rpm` |
+| Debian and Ubuntu | `sudo apt install ./platen_0.2.0_amd64.deb` |
+| Fedora | `sudo dnf install ./platen-0.2.0-1.x86_64.rpm` |
 | Arch | `makepkg -si` in the folder with the `PKGBUILD` |
-| Any distribution, no root | `sh install.sh platen-0.1.0-linux-amd64.tar.gz` |
+| Any distribution, no root | `sh install.sh platen-0.2.0-linux-amd64.tar.gz` |
 
 Platen needs these system libraries at run time:
 
