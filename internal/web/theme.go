@@ -26,9 +26,9 @@ func themeCSS(t *theme.Tokens) string {
 		}
 		fmt.Fprintf(&b, "--color-%s: %s; ", kebab(f.Name), cssColor(v.Field(i).Interface().(ui.Color)))
 	}
-	fmt.Fprintf(&b, "--font-ui: %s, system-ui, sans-serif; ", cssFamilies(t.UI))
-	fmt.Fprintf(&b, "--font-prose: %s, Georgia, serif; ", cssFamilies(t.Prose))
-	fmt.Fprintf(&b, "--font-mono: %s, ui-monospace, monospace; ", cssFamilies(t.Mono))
+	fmt.Fprintf(&b, "--font-ui: %s, system-ui, sans-serif; ", cssFamilies(t.UI, "Geist Variable"))
+	fmt.Fprintf(&b, "--font-prose: %s, Georgia, serif; ", cssFamilies(t.Prose, "Source Serif 4 Variable"))
+	fmt.Fprintf(&b, "--font-mono: %s, ui-monospace, monospace; ", cssFamilies(t.Mono, "Geist Mono Variable"))
 	scheme := "light"
 	if t.Dark {
 		scheme = "dark"
@@ -37,20 +37,19 @@ func themeCSS(t *theme.Tokens) string {
 	return b.String()
 }
 
-// cssFamilies writes a comma list of font families for CSS, each quoted,
-// but for the generic emoji family.
-func cssFamilies(list string) string {
+// cssFamilies writes the font families of list for CSS, each quoted, then
+// bundled, the family of the page's own web font, which draws the fonts
+// Platen bundles. It leaves out the emoji family: the emoji font also has
+// digits and spaces, which then draw wide, and WebKit finds color emoji on
+// its own.
+func cssFamilies(list, bundled string) string {
 	var out []string
 	for _, f := range strings.Split(list, ",") {
-		switch f = strings.TrimSpace(f); f {
-		case "":
-		case "emoji":
-			out = append(out, f)
-		default:
+		if f = strings.TrimSpace(f); f != "" && f != "emoji" {
 			out = append(out, fmt.Sprintf("%q", f))
 		}
 	}
-	return strings.Join(out, ", ")
+	return strings.Join(append(out, fmt.Sprintf("%q", bundled)), ", ")
 }
 
 // kebab turns SynKeyword into syn-keyword.

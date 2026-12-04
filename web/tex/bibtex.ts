@@ -95,7 +95,7 @@ export function parseBib(text: string, into = new Map<string, BibEntry>()): Map<
 /** "Last, First" and "First Last" names of a BibTeX author list, as given and family names. */
 function names(list: string): { full: string; last: string }[] {
   return list
-    .split(/\s+and\s+/)
+    .split(/(?:^|\s+)and(?:\s+|$)/)
     .map((name) => name.trim())
     .filter(Boolean)
     .map((name) => {

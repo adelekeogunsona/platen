@@ -43,13 +43,15 @@ type Page struct {
 	urls    []string
 	style   string
 	palette string
-	last    int
 	loaded  chan struct{}
 	// closed ends calls that wait for the page to load.
 	closed    chan struct{}
 	closeOnce sync.Once
 	// err is why the page or its script did not load.
 	err error
+	// taking is true while a take of the page's messages runs, and again
+	// when the title changed during it.
+	taking, again bool
 }
 
 // Open starts the page name, such as "docx", in a web view of win: the
@@ -67,7 +69,7 @@ func Open(win *mygo.Window, name string, background ui.Color) (*Page, error) {
 	pg := view.Page()
 	pg.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
 		e.PreventDefault()
-		p.title(e.Title)
+		p.title()
 	})
 	pg.OnWillNavigate(func(e *mygo.NavigateEvent) { e.PreventDefault() })
 	var once sync.Once
@@ -94,17 +96,46 @@ func Open(win *mygo.Window, name string, background ui.Color) (*Page, error) {
 	return p, nil
 }
 
-// title reads the messages of the page's title.
-func (p *Page) title(t string) {
-	var batch struct {
-		N        int               `json:"n"`
-		Messages []json.RawMessage `json:"messages"`
-	}
-	if json.Unmarshal([]byte(t), &batch) != nil || batch.N <= p.last {
+// title takes the page's messages: the page changes its title when
+// messages wait. WebKit can report several quick changes as one, and one
+// take gets every message that waits.
+func (p *Page) title() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.taking {
+		p.again = true
 		return
 	}
-	p.last = batch.N
-	for _, raw := range batch.Messages {
+	p.taking = true
+	go p.take()
+}
+
+// take runs off the main thread until no title change came during it.
+func (p *Page) take() {
+	for {
+		got, err := p.eval("return platenMessages()")
+		if s, ok := got.(string); ok && err == nil {
+			p.deliver(s)
+		}
+		p.mu.Lock()
+		if err != nil || !p.again {
+			p.taking = false
+			p.mu.Unlock()
+			return
+		}
+		p.again = false
+		p.mu.Unlock()
+	}
+}
+
+// deliver hands the messages of the JSON list list to the page's owner on
+// the main thread, in order.
+func (p *Page) deliver(list string) {
+	var raws []json.RawMessage
+	if json.Unmarshal([]byte(list), &raws) != nil {
+		return
+	}
+	for _, raw := range raws {
 		var m Message
 		json.Unmarshal(raw, &m)
 		if m.Kind == "state" {
@@ -112,7 +143,7 @@ func (p *Page) title(t string) {
 		}
 		if m.Kind == "link" {
 			if p.OnLink != nil && (strings.HasPrefix(m.Href, "https://") || strings.HasPrefix(m.Href, "http://")) {
-				p.OnLink(m.Href)
+				p.win.Update(func() { p.OnLink(m.Href) })
 			}
 			continue
 		}

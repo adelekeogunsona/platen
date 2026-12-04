@@ -1,8 +1,8 @@
 /**
- * The page side of a Platen web view. Pages tell Platen what happens by
- * setting the document title to a numbered JSON list of messages, which Go
- * reads from WebKit's title event; Go calls the functions pages put on
- * window.platen.
+ * The page side of a Platen web view. Pages keep the messages that tell
+ * Platen what happens, and change the document title when some wait. Go
+ * sees WebKit's title event and takes them with platenMessages. Go calls the
+ * functions pages put on window.platen.
  */
 
 export type Message =
@@ -16,16 +16,18 @@ export type Message =
 let sequence = 0;
 let queue: Message[] = [];
 
-/** Sends message with the others of the same task, in one title change. */
+/** Keeps message for Platen, and changes the title once the task ends. */
 export function send(message: Message): void {
-  if (!queue.length) {
-    queueMicrotask(() => {
-      document.title = JSON.stringify({ n: ++sequence, messages: queue });
-      queue = [];
-    });
-  }
+  if (!queue.length) queueMicrotask(() => (document.title = String(++sequence)));
   queue.push(message);
 }
+
+/** Gives Platen the waiting messages as a JSON list. */
+(window as unknown as { platenMessages: () => string }).platenMessages = () => {
+  const taken = JSON.stringify(queue);
+  queue = [];
+  return taken;
+};
 
 /** Puts the page's functions on window.platen for Go to call. */
 export function expose(api: Record<string, (...args: never[]) => unknown>): void {
